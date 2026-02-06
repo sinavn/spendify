@@ -7,6 +7,7 @@ struct TransactionDetailView: View {
         Form {
             Section("Summary") {
                 LabeledContent("Type", value: item.typeLabel)
+                LabeledContent("Bank", value: item.bankLabel)
                 LabeledContent("Amount", value: item.amountText)
             }
 
@@ -30,6 +31,8 @@ struct TransactionDetailView: View {
             item: HistoryRowViewData(
                 id: UUID(),
                 name: "Cafe Mornings",
+                bank: .saman,
+                bankLabel: "Saman",
                 amountText: "-1,240,000 ریال",
                 dateText: "Today",
                 detailDateText: "September 18, 2025",

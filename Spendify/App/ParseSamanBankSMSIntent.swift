@@ -2,8 +2,8 @@ import AppIntents
 import Foundation
 
 struct ParseSamanBankSMSIntent: AppIntent {
-    static var title: LocalizedStringResource = "Parse Saman Bank SMS"
-    static var description = IntentDescription("Converts a Persian Saman Bank SMS message into a transaction.")
+    static var title: LocalizedStringResource = "Parse Bank SMS"
+    static var description = IntentDescription("Converts supported Persian bank SMS messages into a transaction.")
     static var openAppWhenRun = false
 
     @Parameter(title: "SMS Text")
@@ -14,8 +14,8 @@ struct ParseSamanBankSMSIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        guard let transaction = SamanBankSMSParser.parse(smsText) else {
-            let message = "Could not parse the bank SMS text."
+        guard let transaction = BankSMSParser.parse(smsText) else {
+            let message = "Could not parse the bank SMS text. Supported banks: Saman, Blu, Mellat, Resalat."
             return .result(value: message, dialog: IntentDialog(stringLiteral: message))
         }
 
@@ -35,7 +35,7 @@ struct ParseSamanBankSMSIntent: AppIntent {
         dateFormatter.timeStyle = .short
         let date = dateFormatter.string(from: transaction.date)
 
-        return "type=\(transaction.type.rawValue), title=\(transaction.name), amount=\(currencyAmount), date=\(date)"
+        return "type=\(transaction.type.rawValue), bank=\(transaction.bank.rawValue), title=\(transaction.name), amount=\(currencyAmount), date=\(date)"
     }
 }
 

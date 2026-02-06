@@ -9,7 +9,7 @@ struct TransactionRowView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
-                Text(item.typeLabel)
+                Text("\(item.typeLabel) • \(item.bankLabel)")
             }
 
             Spacer()
@@ -28,6 +28,7 @@ struct TransactionRowView: View {
             id: UUID(),
             name: "Cafe Mornings",
             typeLabel: "Expense",
+            bankLabel: "Saman",
             amountText: "-1,240,000 ریال",
             timeText: "09:14",
             iconName: "arrow.up.circle.fill"

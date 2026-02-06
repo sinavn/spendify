@@ -9,7 +9,7 @@ struct HistoryRowView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
-                Text(item.typeLabel)
+                Text("\(item.typeLabel) • \(item.bankLabel)")
             }
 
             Spacer()
@@ -27,6 +27,8 @@ struct HistoryRowView: View {
         item: HistoryRowViewData(
             id: UUID(),
             name: "Cafe Mornings",
+            bank: .saman,
+            bankLabel: "Saman",
             amountText: "-1,240,000 ریال",
             dateText: "Today",
             detailDateText: "September 18, 2025",

@@ -1,78 +1,161 @@
 import Foundation
 
-enum SamanBankSMSParser {
+enum BankSMSParser {
     static func parse(_ sms: String) -> BudgetTransaction? {
         let normalizedText = normalize(sms)
-        guard normalizedText.contains("بانک سامان") else {
-            return nil
-        }
-
         let lines = normalizedText
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
-        guard let amountLine = lines.first(where: { $0.contains("مبلغ") }),
-              let parsedAmount = parseAmountAndTitle(from: amountLine) else {
+        if let tx = parseSaman(text: normalizedText, lines: lines) {
+            return tx
+        }
+
+        if let tx = parseBlu(text: normalizedText, lines: lines) {
+            return tx
+        }
+
+        if let tx = parseMellat(text: normalizedText, lines: lines) {
+            return tx
+        }
+
+        if let tx = parseResalat(text: normalizedText, lines: lines) {
+            return tx
+        }
+
+        return nil
+    }
+
+    private static func parseSaman(text: String, lines: [String]) -> BudgetTransaction? {
+        guard text.contains("بانک سامان") else {
             return nil
         }
 
-        let type = parseType(from: normalizedText)
-        let title = parsedAmount.title.isEmpty ? defaultTitle(for: type) : parsedAmount.title
-        let date = parseDate(from: normalizedText) ?? Date()
-
-        return BudgetTransaction(
-            name: title,
-            amount: parsedAmount.amount,
-            date: date,
-            type: type
-        )
-    }
-
-    private static func parseType(from text: String) -> TransactionType {
-        if text.contains("واریز") {
-            return .income
+        guard let amountLine = lines.first(where: { $0.contains("مبلغ") }),
+              let amount = parseAmount(in: amountLine) else {
+            return nil
         }
 
-        if text.contains("انتقال وجه") {
+        let type = transactionType(for: text, amountLine: amountLine)
+        var title = titleAfterAmount(in: amountLine)
+        if title.isEmpty {
+            title = defaultTitle(for: type)
+        }
+
+        let date = parsePersianDateWithSlashes(in: text) ?? Date()
+
+        return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .saman)
+    }
+
+    private static func parseBlu(text: String, lines: [String]) -> BudgetTransaction? {
+        guard text.contains("بلو") else {
+            return nil
+        }
+
+        let type: TransactionType
+        if text.contains("واریز پول") || text.contains("به حساب شما نشست") {
+            type = .income
+        } else if text.contains("برداشت پول") || text.contains("از حساب شما پرید") {
+            type = .expense
+        } else {
+            return nil
+        }
+
+        guard let amountLine = lines.first(where: { $0.contains("ریال") && !$0.contains("موجودی") }),
+              let amount = parseAmount(in: amountLine) else {
+            return nil
+        }
+
+        let title = lines.first(where: { $0 == "برداشت پول" || $0 == "واریز پول" }) ?? defaultTitle(for: type)
+        let date = parsePersianDateWithDots(in: text) ?? Date()
+
+        return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .blu)
+    }
+
+    private static func parseMellat(text: String, lines: [String]) -> BudgetTransaction? {
+        guard lines.contains(where: { $0.contains("حساب") }),
+              let actionLine = lines.first(where: { $0.contains("برداشت") || $0.contains("واریز") }),
+              let amount = parseAmount(in: actionLine),
+              let date = parseMellatDate(in: text) else {
+            return nil
+        }
+
+        let type: TransactionType = actionLine.contains("واریز") ? .income : .expense
+        let title = defaultTitle(for: type)
+
+        return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .mellat)
+    }
+
+    private static func parseResalat(text: String, lines: [String]) -> BudgetTransaction? {
+        guard lines.contains(where: { $0.contains("مانده") }),
+              let signedAmountLine = lines.first(where: { $0.range(of: #"^[+-]\s*[0-9,]+$"#, options: .regularExpression) != nil }),
+              let signedAmount = parseSignedAmount(in: signedAmountLine),
+              let date = parseResalatDate(in: text) else {
+            return nil
+        }
+
+        let type: TransactionType = signedAmount.sign == "+" ? .income : .expense
+        let title = defaultTitle(for: type)
+
+        return BudgetTransaction(name: title, amount: signedAmount.amount, date: date, type: type, bank: .resalat)
+    }
+
+    private static func transactionType(for text: String, amountLine: String) -> TransactionType {
+        if amountLine.contains("انتقال وجه") || text.contains("انتقال وجه") {
             return .transfer
+        }
+
+        if text.contains("واریز") {
+            return .income
         }
 
         return .expense
     }
 
-    private static func parseAmountAndTitle(from line: String) -> (amount: Double, title: String)? {
-        guard let amountKeywordRange = line.range(of: "مبلغ") else {
+    private static func parseAmount(in text: String) -> Double? {
+        guard let amountRange = text.range(of: #"[0-9,]+"#, options: .regularExpression) else {
             return nil
         }
 
-        let tail = String(line[amountKeywordRange.upperBound...]).trimmingCharacters(in: .whitespaces)
-        guard let amountRange = tail.range(of: #"[0-9,]+"#, options: .regularExpression) else {
+        let token = String(text[amountRange]).replacingOccurrences(of: ",", with: "")
+        return Double(token)
+    }
+
+    private static func parseSignedAmount(in text: String) -> (sign: String, amount: Double)? {
+        guard let signRange = text.range(of: #"[+-]"#, options: .regularExpression),
+              let amountRange = text.range(of: #"[0-9,]+"#, options: .regularExpression) else {
             return nil
         }
 
-        let token = String(tail[amountRange])
-        let amountValue = token.replacingOccurrences(of: ",", with: "")
-        guard let amount = Double(amountValue) else {
-            return nil
+        let sign = String(text[signRange])
+        let amountToken = String(text[amountRange]).replacingOccurrences(of: ",", with: "")
+        guard let amount = Double(amountToken) else { return nil }
+
+        return (sign, amount)
+    }
+
+    private static func titleAfterAmount(in line: String) -> String {
+        guard let amountRange = line.range(of: #"[0-9,]+"#, options: .regularExpression) else {
+            return ""
         }
 
-        var title = String(tail[amountRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+        var title = String(line[amountRange.upperBound...]).trimmingCharacters(in: .whitespaces)
         title = title.replacingOccurrences(of: "ریال", with: "")
         title = title.replacingOccurrences(of: "ريال", with: "")
         title = title.trimmingCharacters(in: .whitespaces)
-
-        return (amount, title)
+        return title
     }
 
-    private static func parseDate(from text: String) -> Date? {
-        guard let dateRange = text.range(of: #"\b\d{4}/\d{1,2}/\d{1,2}\b"#, options: .regularExpression) else {
+    private static func parsePersianDateWithSlashes(in text: String) -> Date? {
+        guard let dateParts = capture(#"(\d{4})/(\d{1,2})/(\d{1,2})"#, in: text) else {
             return nil
         }
 
-        let dateString = String(text[dateRange])
-        let dateParts = dateString.split(separator: "/").compactMap { Int($0) }
-        guard dateParts.count == 3 else {
+        let year = Int(dateParts[0]) ?? 0
+        let month = Int(dateParts[1]) ?? 0
+        let day = Int(dateParts[2]) ?? 0
+        guard year > 0, month > 0, day > 0 else {
             return nil
         }
 
@@ -80,28 +163,111 @@ enum SamanBankSMSParser {
         var minute = 0
         var second = 0
 
-        if let timeRange = text.range(of: #"\b\d{1,2}:\d{2}(:\d{2})?\b"#, options: .regularExpression) {
-            let timeString = String(text[timeRange])
-            let timeParts = timeString.split(separator: ":").compactMap { Int($0) }
-            if timeParts.count >= 2 {
-                hour = timeParts[0]
-                minute = timeParts[1]
-            }
-            if timeParts.count == 3 {
-                second = timeParts[2]
+        if let timeParts = capture(#"(\d{1,2}):(\d{2})(?::(\d{2}))?"#, in: text) {
+            hour = Int(timeParts[0]) ?? 0
+            minute = Int(timeParts[1]) ?? 0
+            if timeParts.count > 2 {
+                second = Int(timeParts[2]) ?? 0
             }
         }
 
+        return persianDate(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+    }
+
+    private static func parsePersianDateWithDots(in text: String) -> Date? {
+        guard let dateParts = capture(#"(\d{4})\.(\d{1,2})\.(\d{1,2})"#, in: text) else {
+            return nil
+        }
+
+        let year = Int(dateParts[0]) ?? 0
+        let month = Int(dateParts[1]) ?? 0
+        let day = Int(dateParts[2]) ?? 0
+        guard year > 0, month > 0, day > 0 else {
+            return nil
+        }
+
+        var hour = 0
+        var minute = 0
+
+        if let timeParts = capture(#"(\d{1,2}):(\d{2})(?::\d{2})?"#, in: text) {
+            hour = Int(timeParts[0]) ?? 0
+            minute = Int(timeParts[1]) ?? 0
+        }
+
+        return persianDate(year: year, month: month, day: day, hour: hour, minute: minute, second: 0)
+    }
+
+    private static func parseMellatDate(in text: String) -> Date? {
+        guard let parts = capture(#"(\d{2})/(\d{1,2})/(\d{1,2})-(\d{1,2}):(\d{2})"#, in: text) else {
+            return nil
+        }
+
+        let shortYear = Int(parts[0]) ?? 0
+        let year = shortYear < 100 ? 1400 + shortYear : shortYear
+        let month = Int(parts[1]) ?? 0
+        let day = Int(parts[2]) ?? 0
+        let hour = Int(parts[3]) ?? 0
+        let minute = Int(parts[4]) ?? 0
+
+        return persianDate(year: year, month: month, day: day, hour: hour, minute: minute, second: 0)
+    }
+
+    private static func parseResalatDate(in text: String) -> Date? {
+        guard let parts = capture(#"(\d{1,2})/(\d{1,2})_(\d{1,2}):(\d{2})"#, in: text) else {
+            return nil
+        }
+
+        let persianCalendar = Calendar(identifier: .persian)
+        let currentYear = persianCalendar.component(.year, from: Date())
+        let month = Int(parts[0]) ?? 0
+        let day = Int(parts[1]) ?? 0
+        let hour = Int(parts[2]) ?? 0
+        let minute = Int(parts[3]) ?? 0
+
+        return persianDate(year: currentYear, month: month, day: day, hour: hour, minute: minute, second: 0)
+    }
+
+    private static func persianDate(
+        year: Int,
+        month: Int,
+        day: Int,
+        hour: Int,
+        minute: Int,
+        second: Int
+    ) -> Date? {
         var components = DateComponents()
-        components.year = dateParts[0]
-        components.month = dateParts[1]
-        components.day = dateParts[2]
+        components.year = year
+        components.month = month
+        components.day = day
         components.hour = hour
         components.minute = minute
         components.second = second
 
         let persianCalendar = Calendar(identifier: .persian)
         return persianCalendar.date(from: components)
+    }
+
+    private static func capture(_ pattern: String, in text: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
+            return nil
+        }
+
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, options: [], range: range) else {
+            return nil
+        }
+
+        var values: [String] = []
+        for index in 1..<match.numberOfRanges {
+            let nsRange = match.range(at: index)
+            guard nsRange.location != NSNotFound,
+                  let stringRange = Range(nsRange, in: text) else {
+                values.append("")
+                continue
+            }
+            values.append(String(text[stringRange]))
+        }
+        return values
     }
 
     private static func defaultTitle(for type: TransactionType) -> String {
@@ -133,5 +299,11 @@ enum SamanBankSMSParser {
         normalized = normalized.replacingOccurrences(of: "بانك", with: "بانک")
 
         return normalized
+    }
+}
+
+enum SamanBankSMSParser {
+    static func parse(_ sms: String) -> BudgetTransaction? {
+        BankSMSParser.parse(sms)
     }
 }

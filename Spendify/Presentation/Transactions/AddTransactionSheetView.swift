@@ -16,6 +16,7 @@ struct AddTransactionSheetView: View {
     @State private var manualTitle = ""
     @State private var manualAmount = ""
     @State private var manualType: TransactionType = .expense
+    @State private var manualBank: TransactionBank = .manual
     @State private var manualDate = Date()
 
     @State private var smsText = ""
@@ -74,13 +75,19 @@ struct AddTransactionSheetView: View {
                 }
             }
 
+            Picker("Bank", selection: $manualBank) {
+                ForEach(TransactionBank.manualSelectableCases, id: \.rawValue) { bank in
+                    Text(bank.label).tag(bank)
+                }
+            }
+
             DatePicker("Date", selection: $manualDate)
         }
     }
 
     @ViewBuilder
     private var smsSection: some View {
-        Section("Paste Saman SMS") {
+        Section("Paste Bank SMS") {
             TextEditor(text: $smsText)
                 .frame(minHeight: 180)
         }
@@ -111,7 +118,8 @@ struct AddTransactionSheetView: View {
             name: title.isEmpty ? manualType.label : title,
             amount: amount,
             date: manualDate,
-            type: manualType
+            type: manualType,
+            bank: manualBank
         )
 
         store.add(transaction)
@@ -119,8 +127,8 @@ struct AddTransactionSheetView: View {
     }
 
     private func addFromSMS() {
-        guard let transaction = SamanBankSMSParser.parse(smsText) else {
-            show(message: "SMS format is not recognized. Paste the full Saman bank SMS.")
+        guard let transaction = BankSMSParser.parse(smsText) else {
+            show(message: "SMS format is not recognized. Supported banks: Saman, Blu, Mellat, Resalat.")
             return
         }
 

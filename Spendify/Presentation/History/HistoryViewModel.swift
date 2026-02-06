@@ -36,6 +36,8 @@ final class HistoryViewModel: ObservableObject {
                 return HistoryRowViewData(
                     id: transaction.id,
                     name: transaction.name,
+                    bank: transaction.bank,
+                    bankLabel: transaction.bank.label,
                     amountText: formattedAmount(for: transaction),
                     dateText: dateLabel(for: transaction.date, now: now, appCalendar: appCalendar, formatter: listDateFormatter, calendar: calendar),
                     detailDateText: detailDateFormatter.string(from: transaction.date),

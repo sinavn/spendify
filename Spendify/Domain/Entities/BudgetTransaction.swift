@@ -6,19 +6,81 @@ enum TransactionType: String, Codable, CaseIterable {
     case transfer
 }
 
+enum TransactionBank: String, Codable, CaseIterable {
+    case saman
+    case blu
+    case mellat
+    case resalat
+    case manual
+    case unknown
+
+    var label: String {
+        switch self {
+        case .saman:
+            return "Saman"
+        case .blu:
+            return "Blu"
+        case .mellat:
+            return "Mellat"
+        case .resalat:
+            return "Resalat"
+        case .manual:
+            return "Manual"
+        case .unknown:
+            return "Unknown"
+        }
+    }
+
+    static var filterableCases: [TransactionBank] {
+        [.saman, .blu, .mellat, .resalat, .manual, .unknown]
+    }
+
+    static var manualSelectableCases: [TransactionBank] {
+        [.manual, .saman, .blu, .mellat, .resalat]
+    }
+}
+
 struct BudgetTransaction: Identifiable, Codable {
     let id: UUID
     let name: String
     let amount: Double
     let date: Date
     let type: TransactionType
+    let bank: TransactionBank
 
-    init(id: UUID = UUID(), name: String, amount: Double, date: Date, type: TransactionType) {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        amount: Double,
+        date: Date,
+        type: TransactionType,
+        bank: TransactionBank = .manual
+    ) {
         self.id = id
         self.name = name
         self.amount = amount
         self.date = date
         self.type = type
+        self.bank = bank
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case amount
+        case date
+        case type
+        case bank
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        amount = try container.decode(Double.self, forKey: .amount)
+        date = try container.decode(Date.self, forKey: .date)
+        type = try container.decode(TransactionType.self, forKey: .type)
+        bank = try container.decodeIfPresent(TransactionBank.self, forKey: .bank) ?? .unknown
     }
 }
 

@@ -40,6 +40,7 @@ final class BudgetOverviewViewModel: ObservableObject {
                 id: item.id,
                 name: item.name,
                 typeLabel: item.type.label,
+                bankLabel: item.bank.label,
                 amountText: formattedAmount(for: item),
                 timeText: timeLabel(
                     for: item.date,

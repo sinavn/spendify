@@ -10,6 +10,8 @@ struct HistoryViewData {
 struct HistoryRowViewData: Identifiable {
     let id: UUID
     let name: String
+    let bank: TransactionBank
+    let bankLabel: String
     let amountText: String
     let dateText: String
     let detailDateText: String

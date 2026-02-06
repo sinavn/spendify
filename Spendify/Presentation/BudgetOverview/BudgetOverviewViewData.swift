@@ -22,6 +22,7 @@ struct TransactionViewData: Identifiable {
     let id: UUID
     let name: String
     let typeLabel: String
+    let bankLabel: String
     let amountText: String
     let timeText: String
     let iconName: String
