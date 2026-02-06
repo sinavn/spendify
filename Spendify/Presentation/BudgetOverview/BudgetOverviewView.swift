@@ -2,7 +2,10 @@ import SwiftUI
 
 struct BudgetOverviewView: View {
     @ObservedObject var viewModel: BudgetOverviewViewModel
+    let store: TransactionStore
     let onAddTap: () -> Void
+    let onTransactionsChanged: () -> Void
+    @State private var editingTransaction: BudgetTransaction?
 
     var body: some View {
         List {
@@ -19,6 +22,21 @@ struct BudgetOverviewView: View {
                 } else {
                     ForEach(viewModel.viewData.transactions.prefix(10)) { item in
                         TransactionRowView(item: item)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    store.delete(id: item.id)
+                                    onTransactionsChanged()
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+
+                                Button {
+                                    editingTransaction = store.transaction(id: item.id)
+                                } label: {
+                                    Label("Edit", systemImage: "pencil")
+                                }
+                                .tint(.blue)
+                            }
                     }
                 }
             }
@@ -32,6 +50,12 @@ struct BudgetOverviewView: View {
             }
         }
         .onAppear(perform: viewModel.load)
+        .sheet(item: $editingTransaction) { transaction in
+            EditTransactionSheetView(transaction: transaction) { updated in
+                store.update(updated)
+                onTransactionsChanged()
+            }
+        }
     }
 }
 
@@ -39,7 +63,9 @@ struct BudgetOverviewView: View {
     NavigationStack {
         BudgetOverviewView(
             viewModel: BudgetOverviewViewModel(store: TransactionStore()),
-            onAddTap: {}
+            store: TransactionStore(),
+            onAddTap: {},
+            onTransactionsChanged: {}
         )
     }
 }

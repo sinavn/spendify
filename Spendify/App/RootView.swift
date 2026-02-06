@@ -23,7 +23,9 @@ struct RootView: View {
             NavigationStack {
                 BudgetOverviewView(
                     viewModel: overviewViewModel,
-                    onAddTap: { showAddSheet = true }
+                    store: transactionStore,
+                    onAddTap: { showAddSheet = true },
+                    onTransactionsChanged: refreshViewData
                 )
             }
             .tag(AppTab.overview)
@@ -32,7 +34,9 @@ struct RootView: View {
             NavigationStack {
                 HistoryView(
                     viewModel: historyViewModel,
-                    onAddTap: { showAddSheet = true }
+                    store: transactionStore,
+                    onAddTap: { showAddSheet = true },
+                    onTransactionsChanged: refreshViewData
                 )
             }
             .tag(AppTab.history)

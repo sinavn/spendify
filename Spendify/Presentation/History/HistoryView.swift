@@ -2,8 +2,11 @@ import SwiftUI
 
 struct HistoryView: View {
     @ObservedObject var viewModel: HistoryViewModel
+    let store: TransactionStore
     let onAddTap: () -> Void
+    let onTransactionsChanged: () -> Void
     @State private var selectedBankFilter: TransactionBank?
+    @State private var editingTransaction: BudgetTransaction?
 
     var body: some View {
         List {
@@ -39,6 +42,12 @@ struct HistoryView: View {
             }
         }
         .onAppear(perform: viewModel.load)
+        .sheet(item: $editingTransaction) { transaction in
+            EditTransactionSheetView(transaction: transaction) { updated in
+                store.update(updated)
+                onTransactionsChanged()
+            }
+        }
     }
 
     @ViewBuilder
@@ -47,8 +56,29 @@ struct HistoryView: View {
             ContentUnavailableView("No transactions", systemImage: "tray")
         } else {
             ForEach(filteredRows) { row in
-                NavigationLink(destination: TransactionDetailView(item: row)) {
+                NavigationLink(
+                    destination: TransactionDetailView(
+                        item: row,
+                        store: store,
+                        onTransactionsChanged: onTransactionsChanged
+                    )
+                ) {
                     HistoryRowView(item: row)
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        store.delete(id: row.id)
+                        onTransactionsChanged()
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+
+                    Button {
+                        editingTransaction = store.transaction(id: row.id)
+                    } label: {
+                        Label("Edit", systemImage: "pencil")
+                    }
+                    .tint(.blue)
                 }
             }
         }
@@ -72,7 +102,9 @@ struct HistoryView: View {
     NavigationStack {
         HistoryView(
             viewModel: HistoryViewModel(store: TransactionStore()),
-            onAddTap: {}
+            store: TransactionStore(),
+            onAddTap: {},
+            onTransactionsChanged: {}
         )
     }
 }

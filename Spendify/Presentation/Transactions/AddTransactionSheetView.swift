@@ -108,7 +108,7 @@ struct AddTransactionSheetView: View {
     }
 
     private func addManualTransaction() {
-        guard let amount = parseAmount(manualAmount), amount > 0 else {
+        guard let amount = TransactionInputParser.parseAmount(manualAmount), amount > 0 else {
             show(message: "Enter a valid amount.")
             return
         }
@@ -139,27 +139,6 @@ struct AddTransactionSheetView: View {
     private func show(message: String) {
         errorMessage = message
         showError = true
-    }
-
-    private func parseAmount(_ raw: String) -> Double? {
-        let normalized = normalizeDigits(raw)
-        let cleaned = normalized
-            .replacingOccurrences(of: ",", with: "")
-            .replacingOccurrences(of: " ", with: "")
-
-        return Double(cleaned)
-    }
-
-    private func normalizeDigits(_ text: String) -> String {
-        let scalarMap: [UnicodeScalar: UnicodeScalar] = [
-            "\u{06F0}": "0", "\u{06F1}": "1", "\u{06F2}": "2", "\u{06F3}": "3", "\u{06F4}": "4",
-            "\u{06F5}": "5", "\u{06F6}": "6", "\u{06F7}": "7", "\u{06F8}": "8", "\u{06F9}": "9",
-            "\u{0660}": "0", "\u{0661}": "1", "\u{0662}": "2", "\u{0663}": "3", "\u{0664}": "4",
-            "\u{0665}": "5", "\u{0666}": "6", "\u{0667}": "7", "\u{0668}": "8", "\u{0669}": "9",
-            "\u{066C}": ",", "\u{060C}": ","
-        ]
-
-        return String(String.UnicodeScalarView(text.unicodeScalars.map { scalarMap[$0] ?? $0 }))
     }
 }
 

@@ -2,6 +2,11 @@ import SwiftUI
 
 struct TransactionDetailView: View {
     let item: HistoryRowViewData
+    let store: TransactionStore
+    let onTransactionsChanged: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var editingTransaction: BudgetTransaction?
+    @State private var showDeleteConfirmation = false
 
     var body: some View {
         Form {
@@ -22,6 +27,39 @@ struct TransactionDetailView: View {
         }
         .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .destructive) {
+                    showDeleteConfirmation = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    editingTransaction = store.transaction(id: item.id)
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+            }
+        }
+        .alert("Delete Transaction?", isPresented: $showDeleteConfirmation) {
+            Button("Delete", role: .destructive) {
+                store.delete(id: item.id)
+                onTransactionsChanged()
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This action cannot be undone.")
+        }
+        .sheet(item: $editingTransaction) { transaction in
+            EditTransactionSheetView(transaction: transaction) { updated in
+                store.update(updated)
+                onTransactionsChanged()
+                dismiss()
+            }
+        }
     }
 }
 
@@ -39,7 +77,9 @@ struct TransactionDetailView: View {
                 timeText: "09:14",
                 typeLabel: "Expense",
                 iconName: "arrow.up.circle.fill"
-            )
+            ),
+            store: TransactionStore(),
+            onTransactionsChanged: {}
         )
     }
 }
