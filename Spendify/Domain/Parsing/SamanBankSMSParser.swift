@@ -49,26 +49,31 @@ enum BankSMSParser {
     }
 
     private static func parseBlu(text: String, lines: [String]) -> BudgetTransaction? {
-        guard text.contains("بلو") else {
+        let looksLikeBlu =
+            text.contains("بلو") ||
+            text.contains("برداشت پول") ||
+            text.contains("واریز پول") ||
+            ((text.contains("نشست") || text.contains("پرید")) && text.contains("موجودی") && text.contains("ریال"))
+
+        guard looksLikeBlu else {
             return nil
         }
 
         let type: TransactionType
-        if text.contains("واریز پول") || text.contains("به حساب شما نشست") {
+        if text.contains("واریز پول") || text.contains("به حساب شما نشست") || text.contains("به حسابتان نشست") || text.contains("نشست") {
             type = .income
-        } else if text.contains("برداشت پول") || text.contains("از حساب شما پرید") {
+        } else if text.contains("برداشت پول") || text.contains("از حساب شما پرید") || text.contains("از حسابتان پرید") || text.contains("پرید") {
             type = .expense
         } else {
             return nil
         }
 
-        guard let amountLine = lines.first(where: { $0.contains("ریال") && !$0.contains("موجودی") }),
-              let amount = parseAmount(in: amountLine) else {
+        guard let amount = parseFirstAmountBeforeBalance(in: text) else {
             return nil
         }
 
         let title = lines.first(where: { $0 == "برداشت پول" || $0 == "واریز پول" }) ?? defaultTitle(for: type)
-        let date = parsePersianDateWithDots(in: text) ?? Date()
+        let date = parsePersianDateWithFlexibleSeparators(in: text) ?? Date()
 
         return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .blu)
     }
@@ -115,6 +120,22 @@ enum BankSMSParser {
 
     private static func parseAmount(in text: String) -> Double? {
         guard let amountRange = text.range(of: #"[0-9,]+"#, options: .regularExpression) else {
+            return nil
+        }
+
+        let token = String(text[amountRange]).replacingOccurrences(of: ",", with: "")
+        return Double(token)
+    }
+
+    private static func parseFirstAmountBeforeBalance(in text: String) -> Double? {
+        guard let regex = try? NSRegularExpression(pattern: #"([0-9,]+)\s*ریال"#, options: []) else {
+            return nil
+        }
+
+        let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+        let matches = regex.matches(in: text, options: [], range: nsRange)
+        guard let first = matches.first, first.numberOfRanges > 1,
+              let amountRange = Range(first.range(at: 1), in: text) else {
             return nil
         }
 
@@ -190,6 +211,29 @@ enum BankSMSParser {
         var minute = 0
 
         if let timeParts = capture(#"(\d{1,2}):(\d{2})(?::\d{2})?"#, in: text) {
+            hour = Int(timeParts[0]) ?? 0
+            minute = Int(timeParts[1]) ?? 0
+        }
+
+        return persianDate(year: year, month: month, day: day, hour: hour, minute: minute, second: 0)
+    }
+
+    private static func parsePersianDateWithFlexibleSeparators(in text: String) -> Date? {
+        guard let dateParts = capture(#"(\d{4})[./٫](\d{1,2})[./٫](\d{1,2})"#, in: text) else {
+            return nil
+        }
+
+        let year = Int(dateParts[0]) ?? 0
+        let month = Int(dateParts[1]) ?? 0
+        let day = Int(dateParts[2]) ?? 0
+        guard year > 0, month > 0, day > 0 else {
+            return nil
+        }
+
+        var hour = 0
+        var minute = 0
+
+        if let timeParts = capture(#"(\d{1,2})[:：](\d{2})(?::\d{2})?"#, in: text) {
             hour = Int(timeParts[0]) ?? 0
             minute = Int(timeParts[1]) ?? 0
         }
@@ -289,7 +333,8 @@ enum BankSMSParser {
             "\u{06F5}": "5", "\u{06F6}": "6", "\u{06F7}": "7", "\u{06F8}": "8", "\u{06F9}": "9",
             "\u{0660}": "0", "\u{0661}": "1", "\u{0662}": "2", "\u{0663}": "3", "\u{0664}": "4",
             "\u{0665}": "5", "\u{0666}": "6", "\u{0667}": "7", "\u{0668}": "8", "\u{0669}": "9",
-            "\u{066C}": ",", "\u{060C}": ","
+            "\u{066C}": ",", "\u{060C}": ",", "\u{066B}": ".", "\u{06D4}": ".", "\u{2024}": ".",
+            "\u{FF0E}": ".", "\u{FF1A}": ":"
         ]
 
         normalized = String(String.UnicodeScalarView(normalized.unicodeScalars.map { scalarMap[$0] ?? $0 }))
@@ -297,6 +342,13 @@ enum BankSMSParser {
         normalized = normalized.replacingOccurrences(of: "ك", with: "ک")
         normalized = normalized.replacingOccurrences(of: "واريز", with: "واریز")
         normalized = normalized.replacingOccurrences(of: "بانك", with: "بانک")
+        normalized = normalized.replacingOccurrences(of: "\u{200C}", with: "")
+        normalized = normalized.replacingOccurrences(of: "\u{200D}", with: "")
+        normalized = normalized.replacingOccurrences(of: "\u{200E}", with: "")
+        normalized = normalized.replacingOccurrences(of: "\u{200F}", with: "")
+        normalized = normalized.replacingOccurrences(of: "\u{202A}", with: "")
+        normalized = normalized.replacingOccurrences(of: "\u{202B}", with: "")
+        normalized = normalized.replacingOccurrences(of: "\u{202C}", with: "")
 
         return normalized
     }
