@@ -6,12 +6,17 @@
 //
 
 import SwiftUI
+import AppIntents
 
 @main
 struct SpendifyApp: App {
+    init() {
+        SpendifyShortcuts.updateAppShortcutParameters()
+    }
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
         }
     }
 }
