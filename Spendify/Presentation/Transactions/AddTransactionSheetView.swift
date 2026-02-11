@@ -20,6 +20,8 @@ struct AddTransactionSheetView: View {
     @State private var manualDate = Date()
 
     @State private var smsText = ""
+    @State private var smsDetectedTransaction: BudgetTransaction?
+    @State private var hasTriedSMSParsing = false
     @State private var errorMessage = ""
     @State private var showError = false
 
@@ -52,12 +54,18 @@ struct AddTransactionSheetView: View {
                     Button("Add") {
                         addTransaction()
                     }
+                    .disabled(mode == .sms && smsDetectedTransaction == nil)
                 }
             }
             .alert("Could Not Add Transaction", isPresented: $showError) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(errorMessage)
+            }
+            .onChange(of: mode) { _ in
+                if mode == .sms {
+                    handleSMSChange()
+                }
             }
         }
     }
@@ -90,9 +98,48 @@ struct AddTransactionSheetView: View {
         Section("Paste Bank SMS") {
             TextEditor(text: $smsText)
                 .frame(minHeight: 180)
+                .onChange(of: smsText) { _ in
+                    handleSMSChange()
+                }
         }
+
+        Section("Parser Preview") {
+            if let transaction = smsDetectedTransaction {
+                Label("Detected", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                LabeledContent("Bank", value: transaction.bank.label)
+                LabeledContent("Type", value: transaction.type.label)
+                LabeledContent("Title", value: transaction.name)
+                LabeledContent("Amount", value: CurrencyFormatter().string(from: transaction.amount))
+                if let balanceAfter = transaction.balanceAfterTransaction {
+                    LabeledContent("Balance After", value: CurrencyFormatter().string(from: balanceAfter))
+                }
+                LabeledContent("Date", value: formattedDate(for: transaction.date))
+
+                Text("Review the result and tap Add to save.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if hasTriedSMSParsing {
+                Label("Not recognized", systemImage: "xmark.circle.fill")
+                    .foregroundStyle(.orange)
+                Text("No supported transaction was detected (OTP/2FA or unsupported SMS format).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Paste the full SMS text exactly as received from the bank.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !smsText.isEmpty {
+                Button("Clear SMS") {
+                    clearSMSInput()
+                }
+            }
+        }
+
         Section {
-            Text("Paste the full SMS text exactly as received from the bank.")
+            Text("Parser runs live as you paste. Saving is done only when you tap Add.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -127,13 +174,39 @@ struct AddTransactionSheetView: View {
     }
 
     private func addFromSMS() {
-        guard let transaction = BankSMSParser.parse(smsText) else {
+        guard let transaction = smsDetectedTransaction ?? BankSMSParser.parse(smsText) else {
             show(message: "SMS format is not recognized. Supported banks: Saman, Blu, Mellat, Resalat.")
             return
         }
 
         store.add(transaction)
         dismiss()
+    }
+
+    private func handleSMSChange() {
+        guard mode == .sms else {
+            return
+        }
+
+        let trimmed = smsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        hasTriedSMSParsing = !trimmed.isEmpty
+        smsDetectedTransaction = trimmed.isEmpty ? nil : BankSMSParser.parse(smsText)
+    }
+
+    private func clearSMSInput() {
+        smsText = ""
+        smsDetectedTransaction = nil
+        hasTriedSMSParsing = false
+    }
+
+    private func formattedDate(for date: Date) -> String {
+        let appCalendar = AppCalendar.current
+        let formatter = DateFormatter()
+        formatter.calendar = appCalendar.calendar
+        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
     }
 
     private func show(message: String) {

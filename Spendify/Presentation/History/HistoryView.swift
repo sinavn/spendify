@@ -10,8 +10,16 @@ struct HistoryView: View {
 
     var body: some View {
         List {
-            Section {
-                historyRows
+            if filteredSections.isEmpty {
+                ContentUnavailableView("No transactions", systemImage: "tray")
+            } else {
+                ForEach(filteredSections) { section in
+                    Section(section.title) {
+                        ForEach(section.rows) { row in
+                            historyRow(for: row)
+                        }
+                    }
+                }
             }
         }
         .navigationTitle(viewModel.viewData.title)
@@ -41,7 +49,6 @@ struct HistoryView: View {
                 }
             }
         }
-        .onAppear(perform: viewModel.load)
         .sheet(item: $editingTransaction) { transaction in
             EditTransactionSheetView(transaction: transaction) { updated in
                 store.update(updated)
@@ -50,46 +57,47 @@ struct HistoryView: View {
         }
     }
 
-    @ViewBuilder
-    private var historyRows: some View {
-        if filteredRows.isEmpty {
-            ContentUnavailableView("No transactions", systemImage: "tray")
-        } else {
-            ForEach(filteredRows) { row in
-                NavigationLink(
-                    destination: TransactionDetailView(
-                        item: row,
-                        store: store,
-                        onTransactionsChanged: onTransactionsChanged
-                    )
-                ) {
-                    HistoryRowView(item: row)
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button(role: .destructive) {
-                        store.delete(id: row.id)
-                        onTransactionsChanged()
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-
-                    Button {
-                        editingTransaction = store.transaction(id: row.id)
-                    } label: {
-                        Label("Edit", systemImage: "pencil")
-                    }
-                    .tint(.blue)
-                }
+    private func historyRow(for row: HistoryRowViewData) -> some View {
+        NavigationLink(
+            destination: TransactionDetailView(
+                item: row,
+                store: store,
+                onTransactionsChanged: onTransactionsChanged
+            )
+        ) {
+            HistoryRowView(item: row)
+                .equatable()
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                store.delete(id: row.id)
+                onTransactionsChanged()
+            } label: {
+                Label("Delete", systemImage: "trash")
             }
+
+            Button {
+                editingTransaction = store.transaction(id: row.id)
+            } label: {
+                Label("Edit", systemImage: "pencil")
+            }
+            .tint(.blue)
         }
     }
 
-    private var filteredRows: [HistoryRowViewData] {
+    private var filteredSections: [HistoryDaySectionViewData] {
         guard let selectedBankFilter else {
-            return viewModel.viewData.rows
+            return viewModel.viewData.sections
         }
 
-        return viewModel.viewData.rows.filter { $0.bank == selectedBankFilter }
+        return viewModel.viewData.sections.compactMap { section in
+            let rows = section.rows.filter { $0.bank == selectedBankFilter }
+            guard !rows.isEmpty else {
+                return nil
+            }
+
+            return HistoryDaySectionViewData(title: section.title, rows: rows)
+        }
     }
 
     private var availableBanks: [TransactionBank] {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct HistoryRowView: View {
+struct HistoryRowView: View, Equatable {
     let item: HistoryRowViewData
 
     var body: some View {
@@ -16,7 +16,7 @@ struct HistoryRowView: View {
 
             VStack(alignment: .trailing, spacing: 4) {
                 Text(item.amountText)
-                Text(item.dateText)
+                Text(item.timeText)
             }
         }
     }
@@ -29,6 +29,8 @@ struct HistoryRowView: View {
             name: "Cafe Mornings",
             bank: .saman,
             bankLabel: "Saman",
+            balanceAfterText: "426,506,482 ریال",
+            rawSMS: nil,
             amountText: "-1,240,000 ریال",
             dateText: "Today",
             detailDateText: "September 18, 2025",

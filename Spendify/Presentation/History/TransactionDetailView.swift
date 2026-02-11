@@ -14,6 +14,7 @@ struct TransactionDetailView: View {
                 LabeledContent("Type", value: item.typeLabel)
                 LabeledContent("Bank", value: item.bankLabel)
                 LabeledContent("Amount", value: item.amountText)
+                LabeledContent("Balance After", value: item.balanceAfterText ?? "Not available")
             }
 
             Section("Timing") {
@@ -21,9 +22,14 @@ struct TransactionDetailView: View {
                 LabeledContent("Time", value: item.timeText)
             }
 
-            Section("Notes") {
-                Text("Add context or tags to this transaction when you connect a data source.")
+            if let rawSMS = item.rawSMS, !rawSMS.isEmpty {
+                Section("Raw Received SMS") {
+                    Text(rawSMS)
+                        .font(.footnote)
+                        .textSelection(.enabled)
+                }
             }
+
         }
         .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -71,6 +77,13 @@ struct TransactionDetailView: View {
                 name: "Cafe Mornings",
                 bank: .saman,
                 bankLabel: "Saman",
+                balanceAfterText: "426,506,482 ریال",
+                rawSMS: """
+                بانک سامان
+                برداشت مبلغ 1,240,000 خريدکالا
+                1404/11/22
+                09:14:00
+                """,
                 amountText: "-1,240,000 ریال",
                 dateText: "Today",
                 detailDateText: "September 18, 2025",

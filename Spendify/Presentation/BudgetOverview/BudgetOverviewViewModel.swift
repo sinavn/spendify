@@ -27,6 +27,7 @@ final class BudgetOverviewViewModel: ObservableObject {
         let calendar = appCalendar.calendar
         let timeFormatter = makeTimeFormatter(for: appCalendar)
         let shortDateFormatter = makeShortDateFormatter(for: appCalendar)
+        let bankBalanceUpdatedAtFormatter = makeBankBalanceUpdatedAtFormatter(for: appCalendar)
         let now = Date()
         let sortedTransactions = transactions.sorted { $0.date > $1.date }
 
@@ -34,6 +35,10 @@ final class BudgetOverviewViewModel: ObservableObject {
         let spentTotal = sum(for: .expense, in: sortedTransactions)
         let transferTotal = sum(for: .transfer, in: sortedTransactions)
         let balance = incomeTotal - spentTotal
+        let bankBalances = makeBankBalances(
+            from: sortedTransactions,
+            updatedAtFormatter: bankBalanceUpdatedAtFormatter
+        )
 
         let rows = sortedTransactions.map { item in
             TransactionViewData(
@@ -60,8 +65,41 @@ final class BudgetOverviewViewModel: ObservableObject {
             incomeText: currencyFormatter.string(from: incomeTotal),
             spentText: currencyFormatter.string(from: spentTotal),
             transferText: currencyFormatter.string(from: transferTotal),
+            bankBalances: bankBalances,
             transactions: rows
         )
+    }
+
+    private func makeBankBalances(
+        from transactions: [BudgetTransaction],
+        updatedAtFormatter: DateFormatter
+    ) -> [BankBalanceViewData] {
+        let supportedBanks: [TransactionBank] = [.saman, .blu, .mellat, .resalat]
+        var latestByBank: [TransactionBank: BudgetTransaction] = [:]
+
+        for transaction in transactions {
+            guard supportedBanks.contains(transaction.bank),
+                  transaction.balanceAfterTransaction != nil,
+                  latestByBank[transaction.bank] == nil else {
+                continue
+            }
+
+            latestByBank[transaction.bank] = transaction
+        }
+
+        return supportedBanks.compactMap { bank in
+            guard let transaction = latestByBank[bank],
+                  let balanceAfter = transaction.balanceAfterTransaction else {
+                return nil
+            }
+
+            return BankBalanceViewData(
+                bank: bank,
+                bankLabel: bank.label,
+                balanceText: currencyFormatter.string(from: balanceAfter),
+                updatedAtText: updatedAtFormatter.string(from: transaction.date)
+            )
+        }
     }
 
     private func sum(for type: TransactionType, in transactions: [BudgetTransaction]) -> Double {
@@ -117,6 +155,15 @@ final class BudgetOverviewViewModel: ObservableObject {
         formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
+        return formatter
+    }
+
+    private func makeBankBalanceUpdatedAtFormatter(for appCalendar: AppCalendar) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.calendar = appCalendar.calendar
+        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
         return formatter
     }
 }

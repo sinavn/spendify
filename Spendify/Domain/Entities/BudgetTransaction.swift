@@ -47,6 +47,8 @@ struct BudgetTransaction: Identifiable, Codable {
     let date: Date
     let type: TransactionType
     let bank: TransactionBank
+    let balanceAfterTransaction: Double?
+    let rawSMS: String?
 
     init(
         id: UUID = UUID(),
@@ -54,7 +56,9 @@ struct BudgetTransaction: Identifiable, Codable {
         amount: Double,
         date: Date,
         type: TransactionType,
-        bank: TransactionBank = .manual
+        bank: TransactionBank = .manual,
+        balanceAfterTransaction: Double? = nil,
+        rawSMS: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -62,6 +66,8 @@ struct BudgetTransaction: Identifiable, Codable {
         self.date = date
         self.type = type
         self.bank = bank
+        self.balanceAfterTransaction = balanceAfterTransaction
+        self.rawSMS = rawSMS
     }
 
     enum CodingKeys: String, CodingKey {
@@ -71,6 +77,8 @@ struct BudgetTransaction: Identifiable, Codable {
         case date
         case type
         case bank
+        case balanceAfterTransaction
+        case rawSMS
     }
 
     init(from decoder: Decoder) throws {
@@ -81,6 +89,8 @@ struct BudgetTransaction: Identifiable, Codable {
         date = try container.decode(Date.self, forKey: .date)
         type = try container.decode(TransactionType.self, forKey: .type)
         bank = try container.decodeIfPresent(TransactionBank.self, forKey: .bank) ?? .unknown
+        balanceAfterTransaction = try container.decodeIfPresent(Double.self, forKey: .balanceAfterTransaction)
+        rawSMS = try container.decodeIfPresent(String.self, forKey: .rawSMS)
     }
 }
 

@@ -112,6 +112,9 @@ private struct SMSParserTesterSheetView: View {
                     LabeledContent("Type", value: transaction.type.label)
                     LabeledContent("Title", value: transaction.name)
                     LabeledContent("Amount", value: CurrencyFormatter().string(from: transaction.amount))
+                    if let balanceAfter = transaction.balanceAfterTransaction {
+                        LabeledContent("Balance After", value: CurrencyFormatter().string(from: balanceAfter))
+                    }
                     LabeledContent("Date", value: formattedDate(for: transaction.date))
                 } else if hasTriedParsing {
                     Label("Not recognized", systemImage: "xmark.circle.fill")

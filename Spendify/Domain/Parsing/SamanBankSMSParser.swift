@@ -9,22 +9,36 @@ enum BankSMSParser {
             .filter { !$0.isEmpty }
 
         if let tx = parseSaman(text: normalizedText, lines: lines) {
-            return tx
+            return withRawSMS(tx, sms: sms)
         }
 
         if let tx = parseBlu(text: normalizedText, lines: lines) {
-            return tx
+            return withRawSMS(tx, sms: sms)
         }
 
         if let tx = parseMellat(text: normalizedText, lines: lines) {
-            return tx
+            return withRawSMS(tx, sms: sms)
         }
 
         if let tx = parseResalat(text: normalizedText, lines: lines) {
-            return tx
+            return withRawSMS(tx, sms: sms)
         }
 
         return nil
+    }
+
+    private static func withRawSMS(_ transaction: BudgetTransaction, sms: String) -> BudgetTransaction {
+        let trimmedSMS = sms.trimmingCharacters(in: .whitespacesAndNewlines)
+        return BudgetTransaction(
+            id: transaction.id,
+            name: transaction.name,
+            amount: transaction.amount,
+            date: transaction.date,
+            type: transaction.type,
+            bank: transaction.bank,
+            balanceAfterTransaction: transaction.balanceAfterTransaction,
+            rawSMS: trimmedSMS.isEmpty ? nil : trimmedSMS
+        )
     }
 
     /*
@@ -58,8 +72,16 @@ enum BankSMSParser {
         }
 
         let date = parsePersianDateWithSlashes(in: text) ?? Date()
+        let balanceAfterTransaction = parseBalance(in: lines)
 
-        return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .saman)
+        return BudgetTransaction(
+            name: title,
+            amount: amount,
+            date: date,
+            type: type,
+            bank: .saman,
+            balanceAfterTransaction: balanceAfterTransaction
+        )
     }
 
     /*
@@ -95,8 +117,16 @@ enum BankSMSParser {
 
         let title = lines.first(where: { $0 == "برداشت پول" || $0 == "واریز پول" }) ?? defaultTitle(for: type)
         let date = parsePersianDateWithFlexibleSeparators(in: text) ?? Date()
+        let balanceAfterTransaction = parseBalance(in: lines)
 
-        return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .blu)
+        return BudgetTransaction(
+            name: title,
+            amount: amount,
+            date: date,
+            type: type,
+            bank: .blu,
+            balanceAfterTransaction: balanceAfterTransaction
+        )
     }
 
     /*
@@ -115,8 +145,16 @@ enum BankSMSParser {
 
         let type: TransactionType = actionLine.contains("واریز") ? .income : .expense
         let title = defaultTitle(for: type)
+        let balanceAfterTransaction = parseBalance(in: lines)
 
-        return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .mellat)
+        return BudgetTransaction(
+            name: title,
+            amount: amount,
+            date: date,
+            type: type,
+            bank: .mellat,
+            balanceAfterTransaction: balanceAfterTransaction
+        )
     }
 
     /*
@@ -135,8 +173,16 @@ enum BankSMSParser {
 
         let type: TransactionType = signedAmount.sign == "+" ? .income : .expense
         let title = defaultTitle(for: type)
+        let balanceAfterTransaction = parseBalance(in: lines)
 
-        return BudgetTransaction(name: title, amount: signedAmount.amount, date: date, type: type, bank: .resalat)
+        return BudgetTransaction(
+            name: title,
+            amount: signedAmount.amount,
+            date: date,
+            type: type,
+            bank: .resalat,
+            balanceAfterTransaction: balanceAfterTransaction
+        )
     }
 
     private static func transactionType(for text: String, amountLine: String) -> TransactionType {
@@ -219,6 +265,18 @@ enum BankSMSParser {
         guard let amount = Double(amountToken) else { return nil }
 
         return (sign, amount)
+    }
+
+    private static func parseBalance(in lines: [String]) -> Double? {
+        let balanceMarkers = ["مانده", "موجودی", "باقیمانده", "balance"]
+        for line in lines {
+            if balanceMarkers.contains(where: { line.lowercased().contains($0) }),
+               let balance = parseAmount(in: line) {
+                return balance
+            }
+        }
+
+        return nil
     }
 
     private static func titleAfterAmount(in line: String) -> String {

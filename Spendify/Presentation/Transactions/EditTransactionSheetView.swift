@@ -79,7 +79,9 @@ struct EditTransactionSheetView: View {
             amount: parsedAmount,
             date: date,
             type: type,
-            bank: bank
+            bank: bank,
+            balanceAfterTransaction: transaction.balanceAfterTransaction,
+            rawSMS: transaction.rawSMS
         )
 
         onSave(updated)

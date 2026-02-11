@@ -6,6 +6,7 @@ struct BudgetOverviewViewData {
     let incomeText: String
     let spentText: String
     let transferText: String
+    let bankBalances: [BankBalanceViewData]
     let transactions: [TransactionViewData]
 
     static let empty = BudgetOverviewViewData(
@@ -14,8 +15,17 @@ struct BudgetOverviewViewData {
         incomeText: "0",
         spentText: "0",
         transferText: "0",
+        bankBalances: [],
         transactions: []
     )
+}
+
+struct BankBalanceViewData: Identifiable {
+    let bank: TransactionBank
+    let bankLabel: String
+    let balanceText: String
+    let updatedAtText: String
+    var id: TransactionBank { bank }
 }
 
 struct TransactionViewData: Identifiable {

@@ -18,7 +18,6 @@ final class HistoryViewModel: ObservableObject {
     }
 
     func load() {
-        store.reload()
         let appCalendar = AppCalendar.current
         viewData = map(transactions: store.transactions, appCalendar: appCalendar)
     }
@@ -38,6 +37,8 @@ final class HistoryViewModel: ObservableObject {
                     name: transaction.name,
                     bank: transaction.bank,
                     bankLabel: transaction.bank.label,
+                    balanceAfterText: transaction.balanceAfterTransaction.map { currencyFormatter.string(from: $0) },
+                    rawSMS: transaction.rawSMS,
                     amountText: formattedAmount(for: transaction),
                     dateText: dateLabel(for: transaction.date, now: now, appCalendar: appCalendar, formatter: listDateFormatter, calendar: calendar),
                     detailDateText: detailDateFormatter.string(from: transaction.date),
@@ -47,7 +48,24 @@ final class HistoryViewModel: ObservableObject {
                 )
             }
 
-        return HistoryViewData(title: "History", rows: rows)
+        let sections = makeSections(from: rows)
+
+        return HistoryViewData(title: "History", rows: rows, sections: sections)
+    }
+
+    private func makeSections(from rows: [HistoryRowViewData]) -> [HistoryDaySectionViewData] {
+        var sections: [HistoryDaySectionViewData] = []
+
+        for row in rows {
+            if let lastIndex = sections.indices.last,
+               sections[lastIndex].title == row.dateText {
+                sections[lastIndex].rows.append(row)
+            } else {
+                sections.append(HistoryDaySectionViewData(title: row.dateText, rows: [row]))
+            }
+        }
+
+        return sections
     }
 
     private func formattedAmount(for transaction: BudgetTransaction) -> String {

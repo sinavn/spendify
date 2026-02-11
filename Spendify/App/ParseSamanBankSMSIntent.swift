@@ -27,6 +27,7 @@ struct ParseSamanBankSMSIntent: AppIntent {
 
     private func outputText(for transaction: BudgetTransaction) -> String {
         let currencyAmount = CurrencyFormatter().string(from: transaction.amount)
+        let balanceText = transaction.balanceAfterTransaction.map { CurrencyFormatter().string(from: $0) } ?? "n/a"
         let appCalendar = AppCalendar.current
         let dateFormatter = DateFormatter()
         dateFormatter.calendar = appCalendar.calendar
@@ -35,7 +36,7 @@ struct ParseSamanBankSMSIntent: AppIntent {
         dateFormatter.timeStyle = .short
         let date = dateFormatter.string(from: transaction.date)
 
-        return "type=\(transaction.type.rawValue), bank=\(transaction.bank.rawValue), title=\(transaction.name), amount=\(currencyAmount), date=\(date)"
+        return "type=\(transaction.type.rawValue), bank=\(transaction.bank.rawValue), title=\(transaction.name), amount=\(currencyAmount), balanceAfter=\(balanceText), date=\(date)"
     }
 }
 
