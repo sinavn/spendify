@@ -27,13 +27,27 @@ enum BankSMSParser {
         return nil
     }
 
+    /*
+     Expected Saman SMS (successful transaction):
+     بانک سامان
+     برداشت مبلغ 825,000 خريدکالا
+     از 2137-800-4768292-1
+     مانده 426,506,482
+     1404/11/22
+     21:47:48
+     */
     private static func parseSaman(text: String, lines: [String]) -> BudgetTransaction? {
         guard text.contains("بانک سامان") else {
             return nil
         }
 
+        guard !isOneTimePasswordMessage(text: text, lines: lines) else {
+            return nil
+        }
+
         guard let amountLine = lines.first(where: { $0.contains("مبلغ") }),
-              let amount = parseAmount(in: amountLine) else {
+              let amount = parseAmount(in: amountLine),
+              isSettledSamanTransaction(text: text, amountLine: amountLine) else {
             return nil
         }
 
@@ -48,6 +62,13 @@ enum BankSMSParser {
         return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .saman)
     }
 
+    /*
+     Expected Blu SMS:
+     برداشت پول
+     120,000 ریال از حساب شما پرید
+     موجودی: 9,450,000 ریال
+     1404.11.22 09:15
+     */
     private static func parseBlu(text: String, lines: [String]) -> BudgetTransaction? {
         let looksLikeBlu =
             text.contains("بلو") ||
@@ -78,6 +99,12 @@ enum BankSMSParser {
         return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .blu)
     }
 
+    /*
+     Expected Mellat SMS:
+     حساب 123-4567890
+     برداشت 250,000
+     04/11/22-21:05
+     */
     private static func parseMellat(text: String, lines: [String]) -> BudgetTransaction? {
         guard lines.contains(where: { $0.contains("حساب") }),
               let actionLine = lines.first(where: { $0.contains("برداشت") || $0.contains("واریز") }),
@@ -92,6 +119,12 @@ enum BankSMSParser {
         return BudgetTransaction(name: title, amount: amount, date: date, type: type, bank: .mellat)
     }
 
+    /*
+     Expected Resalat SMS:
+     + 1,000,000
+     مانده 15,340,000
+     11/22_13:45
+     */
     private static func parseResalat(text: String, lines: [String]) -> BudgetTransaction? {
         guard lines.contains(where: { $0.contains("مانده") }),
               let signedAmountLine = lines.first(where: { $0.range(of: #"^[+-]\s*[0-9,]+$"#, options: .regularExpression) != nil }),
@@ -116,6 +149,38 @@ enum BankSMSParser {
         }
 
         return .expense
+    }
+
+    private static func isSettledSamanTransaction(text: String, amountLine: String) -> Bool {
+        let transactionMarkers = ["برداشت", "واریز", "انتقال وجه", "انتقال"]
+        return transactionMarkers.contains { marker in
+            amountLine.contains(marker) || text.contains(marker)
+        }
+    }
+
+    private static func isOneTimePasswordMessage(text: String, lines: [String]) -> Bool {
+        let lowercasedText = text.lowercased()
+        let otpMarkers = [
+            "زمان اعتبار رمز",
+            "اعتبار رمز",
+            "رمز یکبار مصرف",
+            "رمز یک بار مصرف",
+            "رمز پویا",
+            "کد تایید",
+            "کد تأیید",
+            "otp",
+            "2fa"
+        ]
+
+        if otpMarkers.contains(where: { lowercasedText.contains($0) }) {
+            return true
+        }
+
+        if lines.contains(where: { $0.hasPrefix("رمز ") || $0.hasPrefix("رمز:") }) {
+            return !isSettledSamanTransaction(text: text, amountLine: "")
+        }
+
+        return false
     }
 
     private static func parseAmount(in text: String) -> Double? {
