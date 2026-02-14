@@ -6,6 +6,7 @@ struct HistoryRowView: View, Equatable {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: item.iconName)
+                .foregroundStyle(iconColor)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
@@ -20,6 +21,15 @@ struct HistoryRowView: View, Equatable {
             }
         }
     }
+
+    private var iconColor: Color {
+        switch item.type {
+        case .income:
+            return .green
+        case .expense, .transfer:
+            return Color(red: 1.0, green: 0.25, blue: 0.2)
+        }
+    }
 }
 
 #Preview {
@@ -29,6 +39,7 @@ struct HistoryRowView: View, Equatable {
             name: "Cafe Mornings",
             bank: .saman,
             bankLabel: "Saman",
+            type: .expense,
             balanceAfterText: "426,506,482 ریال",
             rawSMS: nil,
             amountText: "-1,240,000 ریال",

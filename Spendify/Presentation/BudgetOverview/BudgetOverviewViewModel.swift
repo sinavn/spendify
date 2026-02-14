@@ -1,8 +1,31 @@
 import Foundation
 import SwiftUI
 
+enum OverviewTotalsPeriod: String, CaseIterable, Identifiable {
+    case thisMonth
+    case last30Days
+    case thisYear
+    case allTime
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .thisMonth:
+            return "This Month"
+        case .last30Days:
+            return "Last 30 Days"
+        case .thisYear:
+            return "This Year"
+        case .allTime:
+            return "All Time"
+        }
+    }
+}
+
 final class BudgetOverviewViewModel: ObservableObject {
     @Published private(set) var viewData: BudgetOverviewViewData = .empty
+    @Published private(set) var selectedTotalsPeriod: OverviewTotalsPeriod = .thisMonth
 
     private let store: TransactionStore
     private let currencyFormatter: CurrencyFormatter
@@ -19,6 +42,19 @@ final class BudgetOverviewViewModel: ObservableObject {
 
     func load() {
         store.reload()
+        refreshViewData()
+    }
+
+    func selectTotalsPeriod(_ period: OverviewTotalsPeriod) {
+        guard selectedTotalsPeriod != period else {
+            return
+        }
+
+        selectedTotalsPeriod = period
+        refreshViewData()
+    }
+
+    private func refreshViewData() {
         let appCalendar = AppCalendar.current
         viewData = map(transactions: store.transactions, appCalendar: appCalendar)
     }
@@ -30,13 +66,19 @@ final class BudgetOverviewViewModel: ObservableObject {
         let bankBalanceUpdatedAtFormatter = makeBankBalanceUpdatedAtFormatter(for: appCalendar)
         let now = Date()
         let sortedTransactions = transactions.sorted { $0.date > $1.date }
+        let range = totalsDateRange(period: selectedTotalsPeriod, now: now, calendar: calendar)
+        let totalsTransactions = filteredTransactions(from: sortedTransactions, in: range)
 
-        let incomeTotal = sum(for: .income, in: sortedTransactions)
-        let spentTotal = sum(for: .expense, in: sortedTransactions)
-        let transferTotal = sum(for: .transfer, in: sortedTransactions)
-        let balance = incomeTotal - spentTotal
+        let incomeTotal = sum(for: .income, in: totalsTransactions)
+        let spentTotal = sum(for: .expense, in: totalsTransactions)
+        let transferTotal = sum(for: .transfer, in: totalsTransactions)
+        let balance = computedBalance(
+            transactionsInRange: totalsTransactions,
+            fallbackIncomeTotal: incomeTotal,
+            fallbackSpentTotal: spentTotal
+        )
         let bankBalances = makeBankBalances(
-            from: sortedTransactions,
+            from: totalsTransactions,
             updatedAtFormatter: bankBalanceUpdatedAtFormatter
         )
 
@@ -44,6 +86,7 @@ final class BudgetOverviewViewModel: ObservableObject {
             TransactionViewData(
                 id: item.id,
                 name: item.name,
+                type: item.type,
                 typeLabel: item.type.label,
                 bankLabel: item.bank.label,
                 amountText: formattedAmount(for: item),
@@ -68,6 +111,67 @@ final class BudgetOverviewViewModel: ObservableObject {
             bankBalances: bankBalances,
             transactions: rows
         )
+    }
+
+    private func totalsDateRange(
+        period: OverviewTotalsPeriod,
+        now: Date,
+        calendar: Calendar
+    ) -> ClosedRange<Date> {
+        let end = now
+
+        let start: Date
+        switch period {
+        case .allTime:
+            start = .distantPast
+        case .last30Days:
+            let thirtyDaysAgo = calendar.date(byAdding: .day, value: -30, to: end) ?? .distantPast
+            start = calendar.startOfDay(for: thirtyDaysAgo)
+        case .thisMonth:
+            let year = calendar.component(.year, from: end)
+            let month = calendar.component(.month, from: end)
+            start = calendar.date(from: DateComponents(year: year, month: month, day: 1)) ?? .distantPast
+        case .thisYear:
+            let year = calendar.component(.year, from: end)
+            start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)) ?? .distantPast
+        }
+
+        return start...end
+    }
+
+    private func filteredTransactions(
+        from transactions: [BudgetTransaction],
+        in range: ClosedRange<Date>
+    ) -> [BudgetTransaction] {
+        transactions.filter { range.contains($0.date) }
+    }
+
+    private func computedBalance(
+        transactionsInRange: [BudgetTransaction],
+        fallbackIncomeTotal: Double,
+        fallbackSpentTotal: Double
+    ) -> Double {
+        let supportedBanks: [TransactionBank] = [.saman, .blu, .mellat, .resalat]
+        var latestByBank: [TransactionBank: BudgetTransaction] = [:]
+
+        for transaction in transactionsInRange {
+            guard supportedBanks.contains(transaction.bank),
+                  transaction.balanceAfterTransaction != nil,
+                  latestByBank[transaction.bank] == nil else {
+                continue
+            }
+            latestByBank[transaction.bank] = transaction
+        }
+
+        let snapshotBalance = latestByBank.values
+            .compactMap(\.balanceAfterTransaction)
+            .reduce(0, +)
+
+        if !latestByBank.isEmpty {
+            return snapshotBalance
+        }
+
+        return fallbackIncomeTotal - fallbackSpentTotal
     }
 
     private func makeBankBalances(

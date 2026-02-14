@@ -37,6 +37,7 @@ final class HistoryViewModel: ObservableObject {
                     name: transaction.name,
                     bank: transaction.bank,
                     bankLabel: transaction.bank.label,
+                    type: transaction.type,
                     balanceAfterText: transaction.balanceAfterTransaction.map { currencyFormatter.string(from: $0) },
                     rawSMS: transaction.rawSMS,
                     amountText: formattedAmount(for: transaction),

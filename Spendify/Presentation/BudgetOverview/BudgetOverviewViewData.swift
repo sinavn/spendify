@@ -31,6 +31,7 @@ struct BankBalanceViewData: Identifiable {
 struct TransactionViewData: Identifiable {
     let id: UUID
     let name: String
+    let type: TransactionType
     let typeLabel: String
     let bankLabel: String
     let amountText: String

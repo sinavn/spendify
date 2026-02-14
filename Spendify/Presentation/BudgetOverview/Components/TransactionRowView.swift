@@ -6,6 +6,7 @@ struct TransactionRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: item.iconName)
+                .foregroundStyle(iconColor)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
@@ -20,6 +21,15 @@ struct TransactionRowView: View {
             }
         }
     }
+
+    private var iconColor: Color {
+        switch item.type {
+        case .income:
+            return .green
+        case .expense, .transfer:
+            return Color(red: 1.0, green: 0.25, blue: 0.2)
+        }
+    }
 }
 
 #Preview {
@@ -27,6 +37,7 @@ struct TransactionRowView: View {
         item: TransactionViewData(
             id: UUID(),
             name: "Cafe Mornings",
+            type: .expense,
             typeLabel: "Expense",
             bankLabel: "Saman",
             amountText: "-1,240,000 ریال",

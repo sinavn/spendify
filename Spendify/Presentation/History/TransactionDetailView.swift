@@ -77,6 +77,7 @@ struct TransactionDetailView: View {
                 name: "Cafe Mornings",
                 bank: .saman,
                 bankLabel: "Saman",
+                type: .expense,
                 balanceAfterText: "426,506,482 ریال",
                 rawSMS: """
                 بانک سامان

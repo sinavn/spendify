@@ -19,6 +19,7 @@ struct HistoryRowViewData: Identifiable, Equatable {
     let name: String
     let bank: TransactionBank
     let bankLabel: String
+    let type: TransactionType
     let balanceAfterText: String?
     let rawSMS: String?
     let amountText: String
