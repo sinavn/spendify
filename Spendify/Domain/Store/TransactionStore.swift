@@ -1,33 +1,50 @@
+import Combine
 import Foundation
 
-final class TransactionStore {
-    private(set) var transactions: [BudgetTransaction]
+@MainActor
+final class TransactionStore: ObservableObject {
+    @Published private(set) var transactions: [BudgetTransaction] = []
+    @Published var errorMessage: String?
+    let persistence: PersistenceController
+    private var subscription: AnyCancellable?
 
-    init() {
-        transactions = TransactionPersistence.load()
+    init(persistence: PersistenceController = .shared) {
+        self.persistence = persistence
+        subscription = persistence.changes.receive(on: DispatchQueue.main).sink { [weak self] change in
+            self?.apply(change)
+        }
+        reload()
+    }
+
+    private func apply(_ change: TransactionChange) {
+        switch change {
+        case .snapshot(let rows):
+            transactions = rows
+        case .saved(let transaction):
+            var rows = transactions
+            rows.removeAll { $0.id == transaction.id }
+            let index = rows.firstIndex { $0.date <= transaction.date } ?? rows.endIndex
+            rows.insert(transaction, at: index)
+            transactions = rows
+        case .deleted(let id):
+            transactions.removeAll { $0.id == id }
+        }
     }
 
     func reload() {
-        transactions = TransactionPersistence.load()
-    }
-
-    func add(_ transaction: BudgetTransaction) {
-        transactions.insert(transaction, at: 0)
-        TransactionPersistence.save(transactions)
-    }
-
-    func update(_ transaction: BudgetTransaction) {
-        guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else {
-            return
+        Task {
+            do { try await persistence.reload() }
+            catch { errorMessage = error.localizedDescription }
         }
-
-        transactions[index] = transaction
-        TransactionPersistence.save(transactions)
     }
 
-    func delete(id: UUID) {
-        transactions.removeAll { $0.id == id }
-        TransactionPersistence.save(transactions)
+    func delete(id: UUID, onSuccess: @escaping () -> Void = {}) {
+        Task {
+            do {
+                try await persistence.delete(id: id)
+                onSuccess()
+            } catch { errorMessage = error.localizedDescription }
+        }
     }
 
     func transaction(id: UUID) -> BudgetTransaction? {

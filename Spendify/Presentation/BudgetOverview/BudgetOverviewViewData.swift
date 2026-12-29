@@ -7,7 +7,16 @@ struct BudgetOverviewViewData {
     let spentText: String
     let transferText: String
     let bankBalances: [BankBalanceViewData]
-    let transactions: [TransactionViewData]
+    let transactions: [HistoryRowViewData]
+
+    func amount(for scope: ActivityScope) -> String? {
+        switch scope {
+        case .bank(let bank): bankBalances.first { $0.bank == bank }?.balanceText
+        case .metric(.income): incomeText
+        case .metric(.expense): spentText
+        case .metric(.transfer): transferText
+        }
+    }
 
     static let empty = BudgetOverviewViewData(
         title: "Overview",
@@ -23,18 +32,8 @@ struct BudgetOverviewViewData {
 struct BankBalanceViewData: Identifiable {
     let bank: TransactionBank
     let bankLabel: String
+    let balance: Decimal
     let balanceText: String
     let updatedAtText: String
     var id: TransactionBank { bank }
-}
-
-struct TransactionViewData: Identifiable {
-    let id: UUID
-    let name: String
-    let type: TransactionType
-    let typeLabel: String
-    let bankLabel: String
-    let amountText: String
-    let timeText: String
-    let iconName: String
 }

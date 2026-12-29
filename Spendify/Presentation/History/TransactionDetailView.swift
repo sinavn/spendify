@@ -1,59 +1,76 @@
 import SwiftUI
 
 struct TransactionDetailView: View {
+    @Environment(\.hideAmounts) private var hidden
     let item: HistoryRowViewData
     let store: TransactionStore
-    let onTransactionsChanged: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var editingTransaction: BudgetTransaction?
     @State private var showDeleteConfirmation = false
 
     var body: some View {
-        Form {
-            Section("Summary") {
-                LabeledContent("Type", value: item.typeLabel)
-                LabeledContent("Bank", value: item.bankLabel)
-                LabeledContent("Amount", value: item.amountText)
-                LabeledContent("Balance After", value: item.balanceAfterText ?? "Not available")
-            }
-
-            Section("Timing") {
-                LabeledContent("Date", value: item.detailDateText)
-                LabeledContent("Time", value: item.timeText)
-            }
-
-            if let rawSMS = item.rawSMS, !rawSMS.isEmpty {
-                Section("Raw Received SMS") {
-                    Text(rawSMS)
-                        .font(.footnote)
-                        .textSelection(.enabled)
+        ScrollView {
+            VStack(spacing: 0) {
+                VStack(spacing: 12) {
+                    Image(systemName: item.type.arrow)
+                        .font(.title2).foregroundStyle(item.type.color)
+                        .frame(width: 48, height: 48).consolePill()
+                    Text(item.name).font(item.name.ledgerFont(.title3.bold(), size: 21, relativeTo: .title3)).multilineTextAlignment(.center)
+                    MoneyText(value: item.amountText, font: .largeTitle.bold(), size: 36)
+                    ConsoleLabel(item.typeLabel)
                 }
-            }
+                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
+                .consoleHeader()
+                VStack(spacing: 18) {
+                    VStack(spacing: 16) {
+                        field("Bank", item.bankLabel)
+                        if let balance = item.balanceAfterText {
+                            Divider()
+                            field("Balance after", hidden ? "••••••" : balance)
+                        }
+                        Divider()
+                        field("Date", item.detailDateText)
+                        Divider()
+                        field("Time", item.timeText)
+                    }
+                    .padding(18)
+                    .panel()
 
+                    if !hidden, let rawSMS = item.rawSMS, !rawSMS.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("Bank SMS").font(.headline.monospaced())
+                                .font(.headline)
+                                .foregroundStyle(Color.brand)
+                            Text(rawSMS)
+                                .font(rawSMS.ledgerFont(.body))
+                                .multilineTextAlignment(.trailing)
+                                .lineSpacing(5)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .environment(\.layoutDirection, .leftToRight)
+                        }
+                        .padding(18)
+                        .panel()
+                    }
+                    Button("Delete transaction", systemImage: "trash", role: .destructive) {
+                        showDeleteConfirmation = true
+                    }
+                    .padding(.vertical, 8)
+                }
+                .frame(maxWidth: 640)
+                .padding(18)
+            }
         }
-        .navigationTitle(item.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(role: .destructive) {
-                    showDeleteConfirmation = true
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
+        .pageBackground()
+        .entryTitle("Entry", leading: .back) {
+            Button { editingTransaction = store.transaction(id: item.id) } label: {
+                Image(systemName: "pencil").consoleKey()
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    editingTransaction = store.transaction(id: item.id)
-                } label: {
-                    Label("Edit", systemImage: "pencil")
-                }
-            }
+            .accessibilityLabel("Edit transaction")
         }
         .alert("Delete Transaction?", isPresented: $showDeleteConfirmation) {
             Button("Delete", role: .destructive) {
-                store.delete(id: item.id)
-                onTransactionsChanged()
-                dismiss()
+                store.delete(id: item.id) { dismiss() }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -61,11 +78,18 @@ struct TransactionDetailView: View {
         }
         .sheet(item: $editingTransaction) { transaction in
             EditTransactionSheetView(transaction: transaction) { updated in
-                store.update(updated)
-                onTransactionsChanged()
+                try await store.persistence.update(updated)
                 dismiss()
             }
         }
+    }
+    private func field(_ title: String, _ value: String) -> some View {
+        LabeledContent {
+            Text(value).font(value.ledgerFont(.subheadline.weight(.medium), size: 16)).foregroundStyle(.primary)
+        } label: {
+            Text(title.uppercased()).foregroundStyle(.secondary)
+        }
+        .font(.subheadline)
     }
 }
 
@@ -92,8 +116,7 @@ struct TransactionDetailView: View {
                 typeLabel: "Expense",
                 iconName: "arrow.up.circle.fill"
             ),
-            store: TransactionStore(),
-            onTransactionsChanged: {}
+            store: TransactionStore()
         )
     }
 }

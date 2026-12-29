@@ -1,49 +1,36 @@
 import SwiftUI
 
 struct TransactionRowView: View {
-    let item: TransactionViewData
+    let item: HistoryRowViewData
+    var recent = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: item.iconName)
-                .foregroundStyle(iconColor)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.name)
-                Text("\(item.typeLabel) • \(item.bankLabel)")
-            }
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(item.amountText)
-                Text(item.timeText)
+            BadgeIcon(symbol: item.type.arrow, color: item.type.color, size: 42)
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.name)
+                        .font(item.name.ledgerFont(.body.weight(.medium)))
+                        .lineLimit(2)
+                    Text("\(item.bankLabel) · \(item.typeLabel)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: textSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                    MoneyText(value: item.amountText, font: .subheadline.bold(), size: 16)
+                        .foregroundStyle(item.type == .income ? Color.brand : .primary)
+                    Text(recent ? item.dateText : item.timeText)
+                        .font((recent ? item.dateText : item.timeText).ledgerFont(.caption, size: 13, relativeTo: .caption))
+                        .foregroundStyle(.secondary)
+                }
+                .layoutPriority(1)
             }
         }
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
-
-    private var iconColor: Color {
-        switch item.type {
-        case .income:
-            return .green
-        case .expense, .transfer:
-            return Color(red: 1.0, green: 0.25, blue: 0.2)
-        }
-    }
-}
-
-#Preview {
-    TransactionRowView(
-        item: TransactionViewData(
-            id: UUID(),
-            name: "Cafe Mornings",
-            type: .expense,
-            typeLabel: "Expense",
-            bankLabel: "Saman",
-            amountText: "-1,240,000 ریال",
-            timeText: "09:14",
-            iconName: "arrow.up.circle.fill"
-        )
-    )
-    .padding()
 }

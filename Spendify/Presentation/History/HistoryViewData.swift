@@ -2,10 +2,10 @@ import Foundation
 
 struct HistoryViewData {
     let title: String
-    let rows: [HistoryRowViewData]
+    let availableBanks: [TransactionBank]
     let sections: [HistoryDaySectionViewData]
 
-    static let empty = HistoryViewData(title: "History", rows: [], sections: [])
+    static let empty = HistoryViewData(title: "History", availableBanks: [], sections: [])
 }
 
 struct HistoryDaySectionViewData: Identifiable, Equatable {
@@ -14,7 +14,7 @@ struct HistoryDaySectionViewData: Identifiable, Equatable {
     var id: String { title }
 }
 
-struct HistoryRowViewData: Identifiable, Equatable {
+struct HistoryRowViewData: Identifiable, Hashable {
     let id: UUID
     let name: String
     let bank: TransactionBank

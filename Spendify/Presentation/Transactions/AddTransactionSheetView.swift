@@ -9,9 +9,15 @@ struct AddTransactionSheetView: View {
     }
 
     let store: TransactionStore
+    @AppStorage(DemoData.storageKey) private var demo = false
     @Environment(\.dismiss) private var dismiss
 
-    @State private var mode: EntryMode = .manual
+    @State private var mode: EntryMode
+
+    init(store: TransactionStore, mode: EntryMode = .manual) {
+        self.store = store
+        _mode = State(initialValue: mode)
+    }
 
     @State private var manualTitle = ""
     @State private var manualAmount = ""
@@ -21,128 +27,51 @@ struct AddTransactionSheetView: View {
 
     @State private var smsText = ""
     @State private var smsDetectedTransaction: BudgetTransaction?
-    @State private var hasTriedSMSParsing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var errorMessage = ""
+    @State private var saving = false
     @State private var showError = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                Picker("Input", selection: $mode) {
-                    ForEach(EntryMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
+            ScrollView {
+                VStack(spacing: 0) {
+                    InputSwitch(mode: $mode)
+                        .zIndex(1)
+                        .padding(.horizontal, 18).padding(.top, 10)
+                        .background(Color.ink)
 
-                switch mode {
-                case .manual:
-                    manualSection
-                case .sms:
-                    smsSection
-                }
-            }
-            .navigationTitle("Add Transaction")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
+                    switch mode {
+                    case .manual:
+                        TransactionFields(title: $manualTitle, amount: $manualAmount, type: $manualType,
+                                          bank: $manualBank, date: $manualDate)
+                    case .sms:
+                        BankMessageFields(text: $smsText, transaction: $smsDetectedTransaction)
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        addTransaction()
-                    }
-                    .disabled(mode == .sms && smsDetectedTransaction == nil)
-                }
             }
+            .pageBackground()
+            .selectionPulse(mode)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: mode)
+            .scrollDismissesKeyboard(.interactively)
+            .entryTitle(demo ? "New demo entry" : "New entry", leading: .cancel) {
+                Button(action: addTransaction) {
+                    Image(systemName: "checkmark").consoleKey()
+                }
+                .accessibilityLabel("Add")
+                .disabled(mode == .sms && smsDetectedTransaction == nil)
+                .opacity(mode == .sms && smsDetectedTransaction == nil ? 0.35 : 1)
+            }
+            .disabled(saving)
+            .interactiveDismissDisabled(saving)
+            .onChange(of: showError) { _, showing in if showing { Tactile.notify(.error) } }
             .alert("Could Not Add Transaction", isPresented: $showError) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(errorMessage)
             }
-            .onChange(of: mode) { _ in
-                if mode == .sms {
-                    handleSMSChange()
-                }
-            }
         }
-    }
-
-    @ViewBuilder
-    private var manualSection: some View {
-        Section("Manual") {
-            TextField("Title", text: $manualTitle)
-            TextField("Amount", text: $manualAmount)
-                .keyboardType(.decimalPad)
-
-            Picker("Type", selection: $manualType) {
-                ForEach(TransactionType.allCases, id: \.rawValue) { type in
-                    Text(type.label).tag(type)
-                }
-            }
-
-            Picker("Bank", selection: $manualBank) {
-                ForEach(TransactionBank.manualSelectableCases, id: \.rawValue) { bank in
-                    Text(bank.label).tag(bank)
-                }
-            }
-
-            DatePicker("Date", selection: $manualDate)
-        }
-    }
-
-    @ViewBuilder
-    private var smsSection: some View {
-        Section("Paste Bank SMS") {
-            TextEditor(text: $smsText)
-                .frame(minHeight: 180)
-                .onChange(of: smsText) { _ in
-                    handleSMSChange()
-                }
-        }
-
-        Section("Parser Preview") {
-            if let transaction = smsDetectedTransaction {
-                Label("Detected", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                LabeledContent("Bank", value: transaction.bank.label)
-                LabeledContent("Type", value: transaction.type.label)
-                LabeledContent("Title", value: transaction.name)
-                LabeledContent("Amount", value: CurrencyFormatter().string(from: transaction.amount))
-                if let balanceAfter = transaction.balanceAfterTransaction {
-                    LabeledContent("Balance After", value: CurrencyFormatter().string(from: balanceAfter))
-                }
-                LabeledContent("Date", value: formattedDate(for: transaction.date))
-
-                Text("Review the result and tap Add to save.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else if hasTriedSMSParsing {
-                Label("Not recognized", systemImage: "xmark.circle.fill")
-                    .foregroundStyle(.orange)
-                Text("No supported transaction was detected (OTP/2FA or unsupported SMS format).")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Paste the full SMS text exactly as received from the bank.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            if !smsText.isEmpty {
-                Button("Clear SMS") {
-                    clearSMSInput()
-                }
-            }
-        }
-
-        Section {
-            Text("Parser runs live as you paste. Saving is done only when you tap Add.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
+        .presentationDragIndicator(.visible)
     }
 
     private func addTransaction() {
@@ -169,44 +98,31 @@ struct AddTransactionSheetView: View {
             bank: manualBank
         )
 
-        store.add(transaction)
-        dismiss()
+        save(transaction)
     }
 
     private func addFromSMS() {
-        guard let transaction = smsDetectedTransaction ?? BankSMSParser.parse(smsText) else {
+        guard let transaction = BankSMSParser.parse(smsText) else {
             show(message: "SMS format is not recognized. Supported banks: Saman, Blu, Mellat, Resalat.")
             return
         }
 
-        store.add(transaction)
-        dismiss()
+        save(transaction)
     }
 
-    private func handleSMSChange() {
-        guard mode == .sms else {
-            return
+    private func save(_ transaction: BudgetTransaction) {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await store.persistence.add(transaction)
+                Tactile.notify(.success)
+                dismiss()
+            } catch {
+                show(message: error.localizedDescription)
+            }
         }
-
-        let trimmed = smsText.trimmingCharacters(in: .whitespacesAndNewlines)
-        hasTriedSMSParsing = !trimmed.isEmpty
-        smsDetectedTransaction = trimmed.isEmpty ? nil : BankSMSParser.parse(smsText)
-    }
-
-    private func clearSMSInput() {
-        smsText = ""
-        smsDetectedTransaction = nil
-        hasTriedSMSParsing = false
-    }
-
-    private func formattedDate(for date: Date) -> String {
-        let appCalendar = AppCalendar.current
-        let formatter = DateFormatter()
-        formatter.calendar = appCalendar.calendar
-        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
     }
 
     private func show(message: String) {

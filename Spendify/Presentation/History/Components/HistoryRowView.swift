@@ -4,31 +4,7 @@ struct HistoryRowView: View, Equatable {
     let item: HistoryRowViewData
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: item.iconName)
-                .foregroundStyle(iconColor)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.name)
-                Text("\(item.typeLabel) • \(item.bankLabel)")
-            }
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(item.amountText)
-                Text(item.timeText)
-            }
-        }
-    }
-
-    private var iconColor: Color {
-        switch item.type {
-        case .income:
-            return .green
-        case .expense, .transfer:
-            return Color(red: 1.0, green: 0.25, blue: 0.2)
-        }
+        TransactionRowView(item: item)
     }
 }
 

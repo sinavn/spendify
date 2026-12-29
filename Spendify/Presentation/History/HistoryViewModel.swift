@@ -1,129 +1,101 @@
+import Combine
 import Foundation
 import SwiftUI
 
+@MainActor
 final class HistoryViewModel: ObservableObject {
     @Published private(set) var viewData: HistoryViewData = .empty
 
     private let store: TransactionStore
-    private let currencyFormatter: CurrencyFormatter
+    private var subscription: AnyCancellable?
+    private var rendering: Task<Void, Never>?
 
-    init(
-        store: TransactionStore,
-        currencyFormatter: CurrencyFormatter = CurrencyFormatter()
-    ) {
+    init(store: TransactionStore) {
         self.store = store
-        self.currencyFormatter = currencyFormatter
-
-        load()
+        subscription = store.$transactions.sink { [weak self] rows in
+            self?.render(rows)
+        }
     }
 
     func load() {
-        let appCalendar = AppCalendar.current
-        viewData = map(transactions: store.transactions, appCalendar: appCalendar)
+        render(store.transactions)
     }
 
-    private func map(transactions: [BudgetTransaction], appCalendar: AppCalendar) -> HistoryViewData {
-        let listDateFormatter = makeListDateFormatter(for: appCalendar)
-        let detailDateFormatter = makeDetailDateFormatter(for: appCalendar)
-        let timeFormatter = makeTimeFormatter(for: appCalendar)
-        let calendar = appCalendar.calendar
+    @Published private(set) var selectedBankFilter: TransactionBank?
+
+    func selectBank(_ bank: TransactionBank?) {
+        guard bank != selectedBankFilter else { return }
+        selectedBankFilter = bank
+        load()
+    }
+
+    private func render(_ rows: [BudgetTransaction]) {
+        rendering?.cancel()
+        let bank = selectedBankFilter
+        rendering = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let data = await HistoryRenderer.render(rows, bank: bank)
+            guard !Task.isCancelled else { return }
+            self?.viewData = data
+        }
+    }
+}
+
+struct HistoryRenderer {
+    private let currencyFormatter = CurrencyFormatter()
+    private let formatters = AppFormatters()
+
+    static func render(_ rows: [BudgetTransaction], bank: TransactionBank?) async -> HistoryViewData {
+        Self().map(transactions: rows, appCalendar: .current, bank: bank)
+    }
+
+    private func map(transactions: [BudgetTransaction], appCalendar: AppCalendar, bank: TransactionBank?) -> HistoryViewData {
         let now = Date()
 
-        let rows = transactions
-            .sorted { $0.date > $1.date }
-            .map { transaction in
-                return HistoryRowViewData(
-                    id: transaction.id,
-                    name: transaction.name,
-                    bank: transaction.bank,
-                    bankLabel: transaction.bank.label,
-                    type: transaction.type,
-                    balanceAfterText: transaction.balanceAfterTransaction.map { currencyFormatter.string(from: $0) },
-                    rawSMS: transaction.rawSMS,
-                    amountText: formattedAmount(for: transaction),
-                    dateText: dateLabel(for: transaction.date, now: now, appCalendar: appCalendar, formatter: listDateFormatter, calendar: calendar),
-                    detailDateText: detailDateFormatter.string(from: transaction.date),
-                    timeText: timeFormatter.string(from: transaction.date),
-                    typeLabel: transaction.type.label,
-                    iconName: transaction.type.iconName
-                )
-            }
-
-        let sections = makeSections(from: rows)
-
-        return HistoryViewData(title: "History", rows: rows, sections: sections)
-    }
-
-    private func makeSections(from rows: [HistoryRowViewData]) -> [HistoryDaySectionViewData] {
+        let calendar = appCalendar.calendar
+        let today = calendar.startOfDay(for: now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
+        var banks: Set<TransactionBank> = []
         var sections: [HistoryDaySectionViewData] = []
+        var dayStart = Date.distantFuture
+        var title = ""
+        var detailDate = ""
 
-        for row in rows {
-            if let lastIndex = sections.indices.last,
-               sections[lastIndex].title == row.dateText {
-                sections[lastIndex].rows.append(row)
-            } else {
-                sections.append(HistoryDaySectionViewData(title: row.dateText, rows: [row]))
+        // The store delivers newest first, so only the first row of each day needs date formatting.
+        for transaction in transactions {
+            if Task.isCancelled { return .empty }
+            banks.insert(transaction.bank)
+            guard bank == nil || bank == transaction.bank else { continue }
+            if sections.isEmpty || transaction.date < dayStart {
+                dayStart = calendar.startOfDay(for: transaction.date)
+                if dayStart == today {
+                    title = appCalendar.todayLabel
+                } else if dayStart == yesterday {
+                    title = appCalendar.yesterdayLabel
+                } else {
+                    title = formatters.listDateText(transaction.date, appCalendar: appCalendar)
+                }
+                detailDate = formatters.detailDateText(transaction.date, appCalendar: appCalendar)
+                sections.append(HistoryDaySectionViewData(title: title, rows: []))
             }
+            sections[sections.count - 1].rows.append(HistoryRowViewData(
+                id: transaction.id,
+                name: transaction.name,
+                bank: transaction.bank,
+                bankLabel: transaction.bank.label,
+                type: transaction.type,
+                balanceAfterText: transaction.balanceAfterTransaction.map { currencyFormatter.string(from: $0) },
+                rawSMS: transaction.rawSMS,
+                amountText: currencyFormatter.signedAmountText(for: transaction),
+                dateText: title,
+                detailDateText: detailDate,
+                timeText: formatters.timeText(transaction.date, appCalendar: appCalendar),
+                typeLabel: transaction.type.label,
+                iconName: transaction.type.iconName
+            ))
         }
 
-        return sections
-    }
-
-    private func formattedAmount(for transaction: BudgetTransaction) -> String {
-        let amount = currencyFormatter.string(from: transaction.amount)
-        switch transaction.type {
-        case .expense:
-            return "-\(amount)"
-        case .income:
-            return "+\(amount)"
-        case .transfer:
-            return amount
-        }
-    }
-
-    private func dateLabel(
-        for date: Date,
-        now: Date,
-        appCalendar: AppCalendar,
-        formatter: DateFormatter,
-        calendar: Calendar
-    ) -> String {
-        if calendar.isDate(date, inSameDayAs: now) {
-            return appCalendar.todayLabel
-        }
-
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
-           calendar.isDate(date, inSameDayAs: yesterday) {
-            return appCalendar.yesterdayLabel
-        }
-
-        return formatter.string(from: date)
-    }
-
-    private func makeListDateFormatter(for appCalendar: AppCalendar) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.calendar = appCalendar.calendar
-        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter
-    }
-
-    private func makeDetailDateFormatter(for appCalendar: AppCalendar) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.calendar = appCalendar.calendar
-        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
-        formatter.dateStyle = .long
-        formatter.timeStyle = .none
-        return formatter
-    }
-
-    private func makeTimeFormatter(for appCalendar: AppCalendar) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.calendar = appCalendar.calendar
-        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        return formatter
+        return HistoryViewData(title: "History", availableBanks: TransactionBank.filterableCases.filter(banks.contains),
+                               sections: sections)
     }
 }

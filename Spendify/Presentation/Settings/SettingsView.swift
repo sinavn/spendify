@@ -1,180 +1,150 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @State private var notificationsEnabled = true
-    @State private var hapticsEnabled = true
+    @AppStorage(DemoData.storageKey) private var demo = false
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Namespace private var sheets
     @State private var isSMSTesterPresented = false
-    @AppStorage(AppCurrency.storageKey) private var currencyRawValue = AppCurrency.defaultCurrency.rawValue
-    @AppStorage(AppCalendar.storageKey) private var calendarRawValue = AppCalendar.defaultCalendar.rawValue
+    @AppStorage(AppCurrency.storageKey) private var currency = AppCurrency.defaultCurrency
+    @AppStorage(AppCalendar.storageKey) private var calendar = AppCalendar.defaultCalendar
 
     var body: some View {
-        Form {
-            Section("General") {
-                Toggle("Notifications", isOn: $notificationsEnabled)
-                Toggle("Haptics", isOn: $hapticsEnabled)
-            }
+        ScrollView {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ConsoleLabel("Display preview")
+                    MoneyText(value: CurrencyFormatter(currency: currency).string(from: 1250000),
+                              font: .title.weight(.semibold), size: 30)
+                    let sample = AppFormatters().detailDateText(Date(), appCalendar: calendar)
+                    Text(sample).font(sample.ledgerFont(.subheadline, size: 16))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 25)
+                .consoleHeader()
 
-            Section("Calendar") {
-                Picker("Date Calendar", selection: selectedCalendarBinding) {
-                    ForEach(AppCalendar.allCases) { calendar in
-                        Text(calendar.displayName).tag(calendar)
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(isOn: $demo) {
+                            setting("Demo data", "eye.slash", .lime)
+                        }
+                        Text("Show sample transactions across the app. Demo edits reset on exit or relaunch. Shortcuts still save to your real history.")
+                            .font(.footnote.monospaced()).foregroundStyle(.secondary)
                     }
-                }
-            }
-
-            Section("Currency") {
-                Picker("Display Currency", selection: selectedCurrencyBinding) {
-                    ForEach(AppCurrency.allCases) { currency in
-                        Text(currency.displayName).tag(currency)
+                    .padding(16).panel()
+                    Text("Preferences").font(.headline.monospaced())
+                    VStack(spacing: 14) {
+                        preference("Calendar", "calendar", .ocean, value: calendar.displayName) {
+                            Picker("Calendar", selection: $calendar) {
+                                ForEach(AppCalendar.allCases) { Text($0.displayName).font($0.displayName.ledgerFont(.body)).tag($0) }
+                            }
+                        }
+                        Divider()
+                        preference("Currency", "banknote", .lime, value: currency.displayName) {
+                            Picker("Currency", selection: $currency) {
+                                ForEach(AppCurrency.allCases) { Text($0.displayName).font($0.displayName.ledgerFont(.body)).tag($0) }
+                            }
+                        }
+                        Divider()
+                        Toggle(isOn: $hapticsEnabled) {
+                            setting("Haptics", "waveform", .signal)
+                        }
+                        .sensoryFeedback(.impact, trigger: hapticsEnabled) { _, enabled in enabled }
                     }
+                    .padding(16).panel()
+                    Text("Currency changes the display only. Amounts aren’t converted.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("Bank SMS").font(.headline.monospaced()).padding(.top, 12)
+                    VStack(spacing: 14) {
+                        Button {
+                            isSMSTesterPresented = true
+                        } label: {
+                            HStack {
+                                setting("Test a bank SMS", "message", .lime)
+                                Spacer()
+                                Image(systemName: "chevron.forward").font(.system(.caption, design: .monospaced, weight: .bold)).foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .matchedTransitionSource(id: "tester", in: sheets)
+                        Divider()
+                        DisclosureGroup {
+                            Text("In Shortcuts, add the Spendify action “Parse Bank SMS” and pass the message text to it. Running the shortcut saves a recognized transaction.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 5)
+                        } label: {
+                            setting("Apple Shortcuts", "square.stack.3d.up", .ocean)
+                        }
+                    }
+                    .padding(16).panel()
+                    Text("Spendify · Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
+                        .font(.footnote.monospaced())
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 16)
                 }
-            }
-
-            Section("Integrations") {
-                Text("Apple Shortcuts integration will be added next.")
-            }
-
-            Section("Tools") {
-                Button {
-                    isSMSTesterPresented = true
-                } label: {
-                    Label("SMS Parser Tester", systemImage: "message.badge.waveform")
-                }
-
-                Text("Open a tester sheet to paste SMS and inspect parser output.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                LabeledContent("App version", value: "1.0")
+                .frame(maxWidth: 760)
+                .padding(20)
             }
         }
-        .navigationTitle("Settings")
+        .pageBackground()
+        .selectionPulse(calendar)
+        .selectionPulse(currency)
+        .entryTitle("Settings")
         .sheet(isPresented: $isSMSTesterPresented) {
-            NavigationStack {
-                SMSParserTesterSheetView()
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            SMSParserTesterSheetView().cardZoom("tester", in: sheets)
         }
     }
 
-    private var selectedCurrencyBinding: Binding<AppCurrency> {
-        Binding(
-            get: { AppCurrency(rawValue: currencyRawValue) ?? .defaultCurrency },
-            set: { currencyRawValue = $0.rawValue }
-        )
+    private func preference<Options: View>(_ title: String, _ icon: String, _ color: Color,
+                                           value: String, @ViewBuilder options: () -> Options) -> some View {
+        Menu {
+            options().pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 12) {
+                BadgeIcon(symbol: icon, color: color, size: 34)
+                let layout = textSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
+                    Text(title).foregroundStyle(.primary).fixedSize(horizontal: true, vertical: false)
+                    Text(value)
+                        .font(value.ledgerFont(.subheadline, size: 16))
+                        .foregroundStyle(Color.brand)
+                        .multilineTextAlignment(textSize >= .xxLarge ? .leading : .trailing)
+                        .frame(maxWidth: .infinity, alignment: textSize >= .xxLarge ? .leading : .trailing)
+                }
+                Image(systemName: "chevron.up.chevron.down").font(.system(.caption, design: .monospaced, weight: .bold)).foregroundStyle(Color.brand)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
-    private var selectedCalendarBinding: Binding<AppCalendar> {
-        Binding(
-            get: { AppCalendar(rawValue: calendarRawValue) ?? .defaultCalendar },
-            set: { calendarRawValue = $0.rawValue }
-        )
+    private func setting(_ title: String, _ symbol: String, _ color: Color) -> some View {
+        HStack(spacing: 12) {
+            BadgeIcon(symbol: symbol, color: color, size: 34)
+            Text(title)
+        }
     }
 }
 
-private struct SMSParserTesterSheetView: View {
+struct SMSParserTesterSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var smsInput = ""
     @State private var detectedTransaction: BudgetTransaction?
-    @State private var hasTriedParsing = false
-    @AppStorage(AppCalendar.storageKey) private var calendarRawValue = AppCalendar.defaultCalendar.rawValue
 
     var body: some View {
-        Form {
-            Section("Paste SMS") {
-                TextEditor(text: $smsInput)
-                    .frame(minHeight: 180)
-                    .onChange(of: smsInput) { _ in
-                        parseSMS()
-                    }
-                    .overlay(alignment: .topLeading) {
-                        if smsInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text("Paste full bank SMS text here...")
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 8)
-                                .padding(.leading, 5)
-                        }
-                    }
-
-                Text("The parser runs automatically as you type.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+        NavigationStack {
+            ScrollView {
+                BankMessageFields(text: $smsInput, transaction: $detectedTransaction, testing: true)
             }
-
-            Section("Detection Result") {
-                if let transaction = detectedTransaction {
-                    Label("Detected", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    LabeledContent("Bank", value: transaction.bank.label)
-                    LabeledContent("Type", value: transaction.type.label)
-                    LabeledContent("Title", value: transaction.name)
-                    LabeledContent("Amount", value: CurrencyFormatter().string(from: transaction.amount))
-                    if let balanceAfter = transaction.balanceAfterTransaction {
-                        LabeledContent("Balance After", value: CurrencyFormatter().string(from: balanceAfter))
-                    }
-                    LabeledContent("Date", value: formattedDate(for: transaction.date))
-                } else if hasTriedParsing {
-                    Label("Not recognized", systemImage: "xmark.circle.fill")
-                        .foregroundStyle(.orange)
-                    Text("No supported transaction was detected (OTP/2FA or unsupported SMS format).")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Paste an SMS to see detected transaction details.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+            .pageBackground()
+            .scrollDismissesKeyboard(.interactively)
+            .entryTitle("SMS test") {
+                Button { dismiss() } label: { Image(systemName: "checkmark").consoleKey() }
+                    .accessibilityLabel("Done")
             }
         }
-        .navigationTitle("SMS Parser Tester")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Done") {
-                    dismiss()
-                }
-            }
-
-            ToolbarItem(placement: .primaryAction) {
-                Button("Clear") {
-                    clear()
-                }
-                .disabled(smsInput.isEmpty && detectedTransaction == nil)
-            }
-        }
-    }
-
-    private var selectedCalendar: AppCalendar {
-        AppCalendar(rawValue: calendarRawValue) ?? .defaultCalendar
-    }
-
-    private func parseSMS() {
-        let sms = smsInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        hasTriedParsing = !sms.isEmpty
-        detectedTransaction = sms.isEmpty ? nil : BankSMSParser.parse(sms)
-    }
-
-    private func clear() {
-        smsInput = ""
-        detectedTransaction = nil
-        hasTriedParsing = false
-    }
-
-    private func formattedDate(for date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = selectedCalendar.calendar
-        formatter.locale = Locale(identifier: selectedCalendar.localeIdentifier)
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
-    }
-}
-
-#Preview {
-    NavigationStack {
-        SettingsView()
+        .presentationDragIndicator(.visible)
     }
 }

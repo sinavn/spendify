@@ -1,13 +1,14 @@
 import Foundation
 
 enum TransactionInputParser {
-    static func parseAmount(_ raw: String) -> Double? {
-        let normalized = normalizeDigits(raw)
-        let cleaned = normalized
-            .replacingOccurrences(of: ",", with: "")
-            .replacingOccurrences(of: " ", with: "")
-
-        return Double(cleaned)
+    static func parseAmount(_ raw: String) -> Decimal? {
+        let text = normalizeDigits(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "٫", with: ".")
+        guard text.range(of: #"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,3}(?: [0-9]{3})+)(?:\.[0-9]+)?$"#,
+                         options: .regularExpression) != nil else { return nil }
+        let cleaned = text.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "")
+        guard cleaned.filter(\.isNumber).count <= 38 else { return nil }
+        return Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX"))
     }
 
     static func normalizeDigits(_ text: String) -> String {

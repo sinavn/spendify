@@ -2,8 +2,9 @@ import SwiftUI
 
 struct EditTransactionSheetView: View {
     let transaction: BudgetTransaction
-    let onSave: (BudgetTransaction) -> Void
+    let onSave: @MainActor (BudgetTransaction) async throws -> Void
 
+    @AppStorage(DemoData.storageKey) private var demo = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var title: String
@@ -12,13 +13,14 @@ struct EditTransactionSheetView: View {
     @State private var bank: TransactionBank
     @State private var date: Date
     @State private var errorMessage = ""
+    @State private var saving = false
     @State private var showError = false
 
-    init(transaction: BudgetTransaction, onSave: @escaping (BudgetTransaction) -> Void) {
+    init(transaction: BudgetTransaction, onSave: @escaping @MainActor (BudgetTransaction) async throws -> Void) {
         self.transaction = transaction
         self.onSave = onSave
         _title = State(initialValue: transaction.name)
-        _amount = State(initialValue: String(Int(transaction.amount)))
+        _amount = State(initialValue: "\(transaction.amount)")
         _type = State(initialValue: transaction.type)
         _bank = State(initialValue: transaction.bank)
         _date = State(initialValue: transaction.date)
@@ -26,43 +28,32 @@ struct EditTransactionSheetView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Edit") {
-                    TextField("Title", text: $title)
-                    TextField("Amount", text: $amount)
-                        .keyboardType(.decimalPad)
-
-                    Picker("Type", selection: $type) {
-                        ForEach(TransactionType.allCases, id: \.rawValue) { type in
-                            Text(type.label).tag(type)
-                        }
-                    }
-
-                    Picker("Bank", selection: $bank) {
-                        ForEach(TransactionBank.manualSelectableCases, id: \.rawValue) { bank in
-                            Text(bank.label).tag(bank)
-                        }
-                    }
-
-                    DatePicker("Date", selection: $date)
+            ScrollView {
+                TransactionFields(title: $title, amount: $amount, type: $type, bank: $bank, date: $date)
+                if transaction.balanceAfterTransaction != nil && bank != transaction.bank {
+                    Text("Changing the bank removes the original balance from this transaction.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Edit Transaction")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+            .pageBackground()
+            .scrollDismissesKeyboard(.interactively)
+            .entryTitle(demo ? "Edit demo entry" : "Edit entry", leading: .cancel) {
+                Button(action: save) {
+                    Image(systemName: "checkmark").consoleKey()
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                }
+                .accessibilityLabel("Save")
             }
+            .disabled(saving)
+            .interactiveDismissDisabled(saving)
+            .onChange(of: showError) { _, showing in if showing { Tactile.notify(.error) } }
             .alert("Could Not Save", isPresented: $showError) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(errorMessage)
             }
         }
+        .presentationDragIndicator(.visible)
     }
 
     private func save() {
@@ -80,12 +71,23 @@ struct EditTransactionSheetView: View {
             date: date,
             type: type,
             bank: bank,
-            balanceAfterTransaction: transaction.balanceAfterTransaction,
+            balanceAfterTransaction: bank == transaction.bank ? transaction.balanceAfterTransaction : nil,
             rawSMS: transaction.rawSMS
         )
 
-        onSave(updated)
-        dismiss()
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await onSave(updated)
+                Tactile.notify(.success)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                showError = true
+            }
+        }
     }
 }
 

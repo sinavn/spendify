@@ -8,6 +8,11 @@ enum BankSMSParser {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
+        let compact = normalizedText.lowercased().filter { !$0.isWhitespace }
+        let rejected = ["رمز", "کدتایید", "کدتأیید", "کداعتبارسنجی", "otp", "2fa",
+                        "ناموفق", "انجامنشد", "لغوشد", "ردشد", "تراکنشنامعتبر", "failed", "declined"]
+        guard !rejected.contains(where: { compact.contains($0) }) else { return nil }
+
         if let tx = parseSaman(text: normalizedText, lines: lines) {
             return withRawSMS(tx, sms: sms)
         }
@@ -55,10 +60,6 @@ enum BankSMSParser {
             return nil
         }
 
-        guard !isOneTimePasswordMessage(text: text, lines: lines) else {
-            return nil
-        }
-
         guard let amountLine = lines.first(where: { $0.contains("مبلغ") }),
               let amount = parseAmount(in: amountLine),
               isSettledSamanTransaction(text: text, amountLine: amountLine) else {
@@ -96,22 +97,24 @@ enum BankSMSParser {
             text.contains("بلو") ||
             text.contains("برداشت پول") ||
             text.contains("واریز پول") ||
-            ((text.contains("نشست") || text.contains("پرید")) && text.contains("موجودی") && text.contains("ریال"))
+            ((text.contains("از حساب شما پرید") || text.contains("از حسابتان پرید") ||
+              text.contains("به حساب شما نشست") || text.contains("به حسابتان نشست")) &&
+             text.contains("موجودی") && text.contains("ریال"))
 
         guard looksLikeBlu else {
             return nil
         }
 
         let type: TransactionType
-        if text.contains("واریز پول") || text.contains("به حساب شما نشست") || text.contains("به حسابتان نشست") || text.contains("نشست") {
+        if text.contains("واریز پول") || text.contains("به حساب شما نشست") || text.contains("به حسابتان نشست") {
             type = .income
-        } else if text.contains("برداشت پول") || text.contains("از حساب شما پرید") || text.contains("از حسابتان پرید") || text.contains("پرید") {
+        } else if text.contains("برداشت پول") || text.contains("از حساب شما پرید") || text.contains("از حسابتان پرید") {
             type = .expense
         } else {
             return nil
         }
 
-        guard let amount = parseFirstAmountBeforeBalance(in: text) else {
+        guard let amount = parseFirstAmountBeforeBalance(in: lines) else {
             return nil
         }
 
@@ -136,7 +139,12 @@ enum BankSMSParser {
      04/11/22-21:05
      */
     private static func parseMellat(text: String, lines: [String]) -> BudgetTransaction? {
-        guard lines.contains(where: { $0.contains("حساب") }),
+        let hasMellatIdentifier = text.contains("بانک ملت") ||
+            text.contains("ملت") ||
+            text.range(of: #"\d{2}/\d{1,2}/\d{1,2}-\d{1,2}:\d{2}"#, options: .regularExpression) != nil
+
+        guard hasMellatIdentifier,
+              lines.contains(where: { $0.contains("حساب") }),
               let actionLine = lines.first(where: { $0.contains("برداشت") || $0.contains("واریز") }),
               let amount = parseAmount(in: actionLine),
               let date = parseMellatDate(in: text) else {
@@ -204,57 +212,28 @@ enum BankSMSParser {
         }
     }
 
-    private static func isOneTimePasswordMessage(text: String, lines: [String]) -> Bool {
-        let lowercasedText = text.lowercased()
-        let otpMarkers = [
-            "زمان اعتبار رمز",
-            "اعتبار رمز",
-            "رمز یکبار مصرف",
-            "رمز یک بار مصرف",
-            "رمز پویا",
-            "کد تایید",
-            "کد تأیید",
-            "otp",
-            "2fa"
-        ]
-
-        if otpMarkers.contains(where: { lowercasedText.contains($0) }) {
-            return true
-        }
-
-        if lines.contains(where: { $0.hasPrefix("رمز ") || $0.hasPrefix("رمز:") }) {
-            return !isSettledSamanTransaction(text: text, amountLine: "")
-        }
-
-        return false
-    }
-
-    private static func parseAmount(in text: String) -> Double? {
+    private static func parseAmount(in text: String) -> Decimal? {
         guard let amountRange = text.range(of: #"[0-9,]+"#, options: .regularExpression) else {
             return nil
         }
 
         let token = String(text[amountRange]).replacingOccurrences(of: ",", with: "")
-        return Double(token)
+        return Decimal(string: token)
     }
 
-    private static func parseFirstAmountBeforeBalance(in text: String) -> Double? {
-        guard let regex = try? NSRegularExpression(pattern: #"([0-9,]+)\s*ریال"#, options: []) else {
-            return nil
+    private static func parseFirstAmountBeforeBalance(in lines: [String]) -> Decimal? {
+        for line in lines {
+            let marker = balanceMarkers.compactMap { line.range(of: $0, options: .caseInsensitive)?.lowerBound }.min()
+            let prefix = String(line[..<(marker ?? line.endIndex)])
+            if let parts = capture(#"([0-9,]+)\s*ریال"#, in: prefix) {
+                return parseAmount(in: parts[0])
+            }
+            if marker != nil { break }
         }
-
-        let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
-        let matches = regex.matches(in: text, options: [], range: nsRange)
-        guard let first = matches.first, first.numberOfRanges > 1,
-              let amountRange = Range(first.range(at: 1), in: text) else {
-            return nil
-        }
-
-        let token = String(text[amountRange]).replacingOccurrences(of: ",", with: "")
-        return Double(token)
+        return nil
     }
 
-    private static func parseSignedAmount(in text: String) -> (sign: String, amount: Double)? {
+    private static func parseSignedAmount(in text: String) -> (sign: String, amount: Decimal)? {
         guard let signRange = text.range(of: #"[+-]"#, options: .regularExpression),
               let amountRange = text.range(of: #"[0-9,]+"#, options: .regularExpression) else {
             return nil
@@ -262,16 +241,17 @@ enum BankSMSParser {
 
         let sign = String(text[signRange])
         let amountToken = String(text[amountRange]).replacingOccurrences(of: ",", with: "")
-        guard let amount = Double(amountToken) else { return nil }
+        guard let amount = Decimal(string: amountToken) else { return nil }
 
         return (sign, amount)
     }
 
-    private static func parseBalance(in lines: [String]) -> Double? {
-        let balanceMarkers = ["مانده", "موجودی", "باقیمانده", "balance"]
+    private static let balanceMarkers = ["مانده", "موجودی", "باقیمانده", "balance"]
+
+    private static func parseBalance(in lines: [String]) -> Decimal? {
         for line in lines {
-            if balanceMarkers.contains(where: { line.lowercased().contains($0) }),
-               let balance = parseAmount(in: line) {
+            if let end = balanceMarkers.compactMap({ line.range(of: $0, options: .caseInsensitive)?.upperBound }).min(),
+               let balance = parseAmount(in: String(line[end...])) {
                 return balance
             }
         }

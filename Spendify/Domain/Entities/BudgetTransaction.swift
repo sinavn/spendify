@@ -38,26 +38,30 @@ enum TransactionBank: String, Codable, CaseIterable {
     static var manualSelectableCases: [TransactionBank] {
         [.manual, .saman, .blu, .mellat, .resalat]
     }
+
+    static var supportedBalanceBanks: [TransactionBank] {
+        [.saman, .blu, .mellat, .resalat]
+    }
 }
 
 struct BudgetTransaction: Identifiable, Codable {
     let id: UUID
     let name: String
-    let amount: Double
+    let amount: Decimal
     let date: Date
     let type: TransactionType
     let bank: TransactionBank
-    let balanceAfterTransaction: Double?
+    let balanceAfterTransaction: Decimal?
     let rawSMS: String?
 
     init(
         id: UUID = UUID(),
         name: String,
-        amount: Double,
+        amount: Decimal,
         date: Date,
         type: TransactionType,
         bank: TransactionBank = .manual,
-        balanceAfterTransaction: Double? = nil,
+        balanceAfterTransaction: Decimal? = nil,
         rawSMS: String? = nil
     ) {
         self.id = id
@@ -85,11 +89,11 @@ struct BudgetTransaction: Identifiable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
-        amount = try container.decode(Double.self, forKey: .amount)
+        amount = try container.decode(Decimal.self, forKey: .amount)
         date = try container.decode(Date.self, forKey: .date)
         type = try container.decode(TransactionType.self, forKey: .type)
         bank = try container.decodeIfPresent(TransactionBank.self, forKey: .bank) ?? .unknown
-        balanceAfterTransaction = try container.decodeIfPresent(Double.self, forKey: .balanceAfterTransaction)
+        balanceAfterTransaction = try container.decodeIfPresent(Decimal.self, forKey: .balanceAfterTransaction)
         rawSMS = try container.decodeIfPresent(String.self, forKey: .rawSMS)
     }
 }

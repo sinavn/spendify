@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 
@@ -23,81 +24,114 @@ enum OverviewTotalsPeriod: String, CaseIterable, Identifiable {
     }
 }
 
+@MainActor
 final class BudgetOverviewViewModel: ObservableObject {
     @Published private(set) var viewData: BudgetOverviewViewData = .empty
     @Published private(set) var selectedTotalsPeriod: OverviewTotalsPeriod = .thisMonth
 
     private let store: TransactionStore
-    private let currencyFormatter: CurrencyFormatter
+    private var subscription: AnyCancellable?
+    private var rendering: Task<Void, Never>?
 
-    init(
-        store: TransactionStore,
-        currencyFormatter: CurrencyFormatter = CurrencyFormatter()
-    ) {
+    init(store: TransactionStore) {
         self.store = store
-        self.currencyFormatter = currencyFormatter
-
-        load()
+        subscription = store.$transactions.sink { [weak self] rows in
+            self?.render(rows)
+        }
     }
 
     func load() {
-        store.reload()
-        refreshViewData()
+        render(store.transactions)
     }
 
     func selectTotalsPeriod(_ period: OverviewTotalsPeriod) {
-        guard selectedTotalsPeriod != period else {
-            return
+        guard selectedTotalsPeriod != period else { return }
+        selectedTotalsPeriod = period
+        load()
+    }
+
+    private func render(_ rows: [BudgetTransaction]) {
+        rendering?.cancel()
+        let period = selectedTotalsPeriod
+        rendering = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let data = await BudgetOverviewRenderer.render(rows, period: period)
+            guard !Task.isCancelled else { return }
+            self?.viewData = data
+        }
+    }
+}
+
+struct BudgetOverviewRenderer {
+    private let currencyFormatter = CurrencyFormatter()
+    private let formatters = AppFormatters()
+
+    static func render(_ rows: [BudgetTransaction], period: OverviewTotalsPeriod) async -> BudgetOverviewViewData {
+        Self().map(transactions: rows, appCalendar: .current, selectedTotalsPeriod: period)
+    }
+
+    private func map(transactions: [BudgetTransaction], appCalendar: AppCalendar, selectedTotalsPeriod: OverviewTotalsPeriod) -> BudgetOverviewViewData {
+        let calendar = appCalendar.calendar
+        let now = Date()
+        let range = totalsDateRange(period: selectedTotalsPeriod, now: now, calendar: calendar)
+        var latestBalanceByBank: [TransactionBank: BudgetTransaction] = [:]
+        let supportedBanks = Set(TransactionBank.supportedBalanceBanks)
+
+        var incomeTotal: Decimal = 0
+        var spentTotal: Decimal = 0
+        var transferTotal: Decimal = 0
+
+        for transaction in transactions {
+            // A balance is a snapshot, even when the bank had no activity this period.
+            guard transaction.date <= range.upperBound else { continue }
+            if transaction.balanceAfterTransaction != nil, supportedBanks.contains(transaction.bank),
+               latestBalanceByBank[transaction.bank] == nil {
+                latestBalanceByBank[transaction.bank] = transaction
+            }
+            if transaction.date < range.lowerBound {
+                if latestBalanceByBank.count == supportedBanks.count { break }
+                continue
+            }
+            switch transaction.type {
+            case .income:
+                incomeTotal += transaction.amount
+            case .expense:
+                spentTotal += transaction.amount
+            case .transfer:
+                transferTotal += transaction.amount
+            }
         }
 
-        selectedTotalsPeriod = period
-        refreshViewData()
-    }
-
-    private func refreshViewData() {
-        let appCalendar = AppCalendar.current
-        viewData = map(transactions: store.transactions, appCalendar: appCalendar)
-    }
-
-    private func map(transactions: [BudgetTransaction], appCalendar: AppCalendar) -> BudgetOverviewViewData {
-        let calendar = appCalendar.calendar
-        let timeFormatter = makeTimeFormatter(for: appCalendar)
-        let shortDateFormatter = makeShortDateFormatter(for: appCalendar)
-        let bankBalanceUpdatedAtFormatter = makeBankBalanceUpdatedAtFormatter(for: appCalendar)
-        let now = Date()
-        let sortedTransactions = transactions.sorted { $0.date > $1.date }
-        let range = totalsDateRange(period: selectedTotalsPeriod, now: now, calendar: calendar)
-        let totalsTransactions = filteredTransactions(from: sortedTransactions, in: range)
-
-        let incomeTotal = sum(for: .income, in: totalsTransactions)
-        let spentTotal = sum(for: .expense, in: totalsTransactions)
-        let transferTotal = sum(for: .transfer, in: totalsTransactions)
         let balance = computedBalance(
-            transactionsInRange: totalsTransactions,
+            latestByBank: latestBalanceByBank,
             fallbackIncomeTotal: incomeTotal,
             fallbackSpentTotal: spentTotal
         )
         let bankBalances = makeBankBalances(
-            from: totalsTransactions,
-            updatedAtFormatter: bankBalanceUpdatedAtFormatter
+            from: latestBalanceByBank,
+            appCalendar: appCalendar
         )
 
-        let rows = sortedTransactions.map { item in
-            TransactionViewData(
+        let rows = transactions.prefix(10).map { item in
+            HistoryRowViewData(
                 id: item.id,
                 name: item.name,
-                type: item.type,
-                typeLabel: item.type.label,
+                bank: item.bank,
                 bankLabel: item.bank.label,
-                amountText: formattedAmount(for: item),
-                timeText: timeLabel(
-                    for: item.date,
-                    now: now,
-                    appCalendar: appCalendar,
-                    calendar: calendar,
-                    timeFormatter: timeFormatter,
-                    shortDateFormatter: shortDateFormatter
-                ),
+                type: item.type,
+                balanceAfterText: item.balanceAfterTransaction.map { currencyFormatter.string(from: $0) },
+                rawSMS: item.rawSMS,
+                amountText: currencyFormatter.signedAmountText(for: item),
+                dateText: calendar.isDate(item.date, inSameDayAs: now)
+                    ? formatters.timeText(item.date, appCalendar: appCalendar)
+                    : formatters.relativeDayText(
+                        item.date,
+                        now: now,
+                        appCalendar: appCalendar
+                    ) { formatters.shortDateText($0, appCalendar: appCalendar) },
+                detailDateText: formatters.detailDateText(item.date, appCalendar: appCalendar),
+                timeText: formatters.timeText(item.date, appCalendar: appCalendar),
+                typeLabel: item.type.label,
                 iconName: item.type.iconName
             )
         }
@@ -113,7 +147,7 @@ final class BudgetOverviewViewModel: ObservableObject {
         )
     }
 
-    private func totalsDateRange(
+    func totalsDateRange(
         period: OverviewTotalsPeriod,
         now: Date,
         calendar: Calendar
@@ -125,8 +159,8 @@ final class BudgetOverviewViewModel: ObservableObject {
         case .allTime:
             start = .distantPast
         case .last30Days:
-            let thirtyDaysAgo = calendar.date(byAdding: .day, value: -30, to: end) ?? .distantPast
-            start = calendar.startOfDay(for: thirtyDaysAgo)
+            let firstDay = calendar.date(byAdding: .day, value: -29, to: end) ?? .distantPast
+            start = calendar.startOfDay(for: firstDay)
         case .thisMonth:
             let year = calendar.component(.year, from: end)
             let month = calendar.component(.month, from: end)
@@ -139,59 +173,25 @@ final class BudgetOverviewViewModel: ObservableObject {
         return start...end
     }
 
-    private func filteredTransactions(
-        from transactions: [BudgetTransaction],
-        in range: ClosedRange<Date>
-    ) -> [BudgetTransaction] {
-        transactions.filter { range.contains($0.date) }
-    }
-
     private func computedBalance(
-        transactionsInRange: [BudgetTransaction],
-        fallbackIncomeTotal: Double,
-        fallbackSpentTotal: Double
-    ) -> Double {
-        let supportedBanks: [TransactionBank] = [.saman, .blu, .mellat, .resalat]
-        var latestByBank: [TransactionBank: BudgetTransaction] = [:]
-
-        for transaction in transactionsInRange {
-            guard supportedBanks.contains(transaction.bank),
-                  transaction.balanceAfterTransaction != nil,
-                  latestByBank[transaction.bank] == nil else {
-                continue
-            }
-            latestByBank[transaction.bank] = transaction
+        latestByBank: [TransactionBank: BudgetTransaction],
+        fallbackIncomeTotal: Decimal,
+        fallbackSpentTotal: Decimal
+    ) -> Decimal {
+        guard !latestByBank.isEmpty else {
+            return fallbackIncomeTotal - fallbackSpentTotal
         }
 
-        let snapshotBalance = latestByBank.values
+        return latestByBank.values
             .compactMap(\.balanceAfterTransaction)
             .reduce(0, +)
-
-        if !latestByBank.isEmpty {
-            return snapshotBalance
-        }
-
-        return fallbackIncomeTotal - fallbackSpentTotal
     }
 
     private func makeBankBalances(
-        from transactions: [BudgetTransaction],
-        updatedAtFormatter: DateFormatter
+        from latestByBank: [TransactionBank: BudgetTransaction],
+        appCalendar: AppCalendar
     ) -> [BankBalanceViewData] {
-        let supportedBanks: [TransactionBank] = [.saman, .blu, .mellat, .resalat]
-        var latestByBank: [TransactionBank: BudgetTransaction] = [:]
-
-        for transaction in transactions {
-            guard supportedBanks.contains(transaction.bank),
-                  transaction.balanceAfterTransaction != nil,
-                  latestByBank[transaction.bank] == nil else {
-                continue
-            }
-
-            latestByBank[transaction.bank] = transaction
-        }
-
-        return supportedBanks.compactMap { bank in
+        TransactionBank.supportedBalanceBanks.compactMap { bank in
             guard let transaction = latestByBank[bank],
                   let balanceAfter = transaction.balanceAfterTransaction else {
                 return nil
@@ -200,74 +200,10 @@ final class BudgetOverviewViewModel: ObservableObject {
             return BankBalanceViewData(
                 bank: bank,
                 bankLabel: bank.label,
+                balance: balanceAfter,
                 balanceText: currencyFormatter.string(from: balanceAfter),
-                updatedAtText: updatedAtFormatter.string(from: transaction.date)
+                updatedAtText: formatters.dateTimeText(transaction.date, appCalendar: appCalendar)
             )
         }
-    }
-
-    private func sum(for type: TransactionType, in transactions: [BudgetTransaction]) -> Double {
-        transactions
-            .filter { $0.type == type }
-            .reduce(0) { $0 + $1.amount }
-    }
-
-    private func formattedAmount(for transaction: BudgetTransaction) -> String {
-        let amount = currencyFormatter.string(from: transaction.amount)
-        switch transaction.type {
-        case .expense:
-            return "-\(amount)"
-        case .income:
-            return "+\(amount)"
-        case .transfer:
-            return amount
-        }
-    }
-
-    private func timeLabel(
-        for date: Date,
-        now: Date,
-        appCalendar: AppCalendar,
-        calendar: Calendar,
-        timeFormatter: DateFormatter,
-        shortDateFormatter: DateFormatter
-    ) -> String {
-        if calendar.isDate(date, inSameDayAs: now) {
-            return timeFormatter.string(from: date)
-        }
-
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
-           calendar.isDate(date, inSameDayAs: yesterday) {
-            return appCalendar.yesterdayLabel
-        }
-
-        return shortDateFormatter.string(from: date)
-    }
-
-    private func makeTimeFormatter(for appCalendar: AppCalendar) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.calendar = appCalendar.calendar
-        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        return formatter
-    }
-
-    private func makeShortDateFormatter(for appCalendar: AppCalendar) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.calendar = appCalendar.calendar
-        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter
-    }
-
-    private func makeBankBalanceUpdatedAtFormatter(for appCalendar: AppCalendar) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.calendar = appCalendar.calendar
-        formatter.locale = Locale(identifier: appCalendar.localeIdentifier)
-        formatter.dateStyle = .short
-        formatter.timeStyle = .short
-        return formatter
     }
 }

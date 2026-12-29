@@ -19,15 +19,18 @@ struct ParseSamanBankSMSIntent: AppIntent {
             return .result(value: message, dialog: IntentDialog(stringLiteral: message))
         }
 
-        TransactionPersistence.append(transaction)
+        try await PersistenceController.shared.add(transaction)
 
-        let output = outputText(for: transaction)
+        let output = UserDefaults.standard.bool(forKey: DemoData.storageKey)
+            ? "Transaction saved. Details are hidden in demo mode."
+            : outputText(for: transaction)
         return .result(value: output, dialog: IntentDialog(stringLiteral: output))
     }
 
     private func outputText(for transaction: BudgetTransaction) -> String {
-        let currencyAmount = CurrencyFormatter().string(from: transaction.amount)
-        let balanceText = transaction.balanceAfterTransaction.map { CurrencyFormatter().string(from: $0) } ?? "n/a"
+        let formatter = CurrencyFormatter()
+        let currencyAmount = formatter.string(from: transaction.amount)
+        let balanceText = transaction.balanceAfterTransaction.map { formatter.string(from: $0) } ?? "n/a"
         let appCalendar = AppCalendar.current
         let dateFormatter = DateFormatter()
         dateFormatter.calendar = appCalendar.calendar
